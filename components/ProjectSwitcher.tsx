@@ -56,59 +56,60 @@ export default function ProjectSwitcher() {
   }
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 truncate font-medium text-neutral-200 hover:text-amber-300"
+        aria-expanded={open}
+        className="flex max-w-full items-center gap-1.5 font-medium text-foreground hover:text-accent"
         title="Switch project"
       >
-        {project?.name ?? "Select project"}
-        <span className={`text-neutral-500 transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+        <span className="truncate">{project?.name ?? "Select project"}</span>
+        <span className={`text-muted transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-8 z-20 w-64 overflow-hidden rounded-xl border border-white/10 bg-[#0d0d10] shadow-2xl">
-            <p className="border-b border-white/[0.06] px-3 py-2 text-[10px] uppercase tracking-widest text-neutral-500">
+          <div className="absolute left-0 top-8 z-20 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xl">
+            <p className="border-b border-line px-3 py-2 text-[10px] uppercase tracking-widest text-muted">
               Projects
             </p>
             <div className="max-h-64 overflow-y-auto py-1">
               {projects.length === 0 && (
-                <p className="px-3 py-2 text-[12px] text-neutral-500">Loading…</p>
+                <p className="px-3 py-2 text-[12px] text-muted">Loading…</p>
               )}
               {projects.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => switchTo(p.id)}
-                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-white/5 ${
-                    p.id === project?.id ? "text-amber-300" : "text-neutral-200"
+                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-hover ${
+                    p.id === project?.id ? "text-accent" : "text-foreground"
                   }`}
                 >
                   <span className="truncate">{p.name}</span>
                   <span className="ml-2 flex shrink-0 items-center gap-1">
                     {p.jira_project_key && (
-                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-neutral-400">
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
                         {p.jira_project_key}
                       </span>
                     )}
-                    {p.id === project?.id && <span className="text-amber-400">✓</span>}
+                    {p.id === project?.id && <span className="text-accent">✓</span>}
                   </span>
                 </button>
               ))}
             </div>
-            <div className="border-t border-white/[0.06]">
+            <div className="border-t border-line">
               <button
                 onClick={newProject}
                 disabled={busy}
-                className="block w-full px-3 py-2 text-left text-sm text-neutral-300 hover:bg-white/5 disabled:opacity-50"
+                className="block w-full px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-50"
               >
                 + New project
               </button>
               <button
                 onClick={loadSample}
                 disabled={busy}
-                className="block w-full px-3 py-2 text-left text-sm text-neutral-300 hover:bg-white/5 disabled:opacity-50"
+                className="block w-full px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-50"
               >
                 ✦ Load NimbusPay sample
               </button>

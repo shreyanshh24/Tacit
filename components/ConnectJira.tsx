@@ -101,100 +101,97 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
   }
 
   return (
-    <div className="mt-5 rounded-xl border border-white/[0.07] bg-white/[0.02]">
+    <div className="mt-5 rounded-xl border border-line bg-surface">
       <button
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between px-4 py-3 text-left"
       >
-        <span className="flex items-center gap-2.5">
+        <span className="flex flex-wrap items-center gap-2.5">
           <JiraGlyph />
-          <span className="text-sm font-medium text-neutral-200">Connect Jira</span>
-          <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-            live connector
-          </span>
+          <span className="text-sm font-medium text-foreground">Connect Jira</span>
           {project?.jira_project_key && (
-            <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-neutral-400">
+            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] text-ink">
               linked: {project.jira_project_key}
             </span>
           )}
         </span>
-        <span className={`text-neutral-500 transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+        <span className={`text-muted transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
       </button>
 
       {open && (
-        <div className="space-y-4 border-t border-white/[0.06] px-4 py-4">
+        <div className="space-y-4 border-t border-line px-4 py-4">
           {!isOwner ? (
-            <p className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 text-[13px] text-neutral-500">
+            <p className="rounded-lg border border-line bg-surface px-3 py-2.5 text-[13px] text-muted">
               Only the project owner can connect Jira for{" "}
-              <span className="text-neutral-300">{project?.name}</span>. Ask the owner, or open a
+              <span className="text-ink">{project?.name}</span>. Ask the owner, or open a
               project you own.
             </p>
           ) : (
             <>
               {/* Connection form */}
               <div>
-                <p className="mb-2 text-[12px] font-medium uppercase tracking-widest text-neutral-600">
-                  Jira connection {status?.connected && <span className="text-emerald-400">· connected</span>}
+                <p className="mb-2 text-[12px] font-medium uppercase tracking-widest text-muted">
+                  Jira connection {status?.connected && <span className="text-success">· connected</span>}
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <input
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     placeholder="https://your-team.atlassian.net"
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+                    className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent"
                   />
                   <input
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@company.com"
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+                    className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent"
                   />
                   <input
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     type="password"
                     placeholder={status?.connected ? "API token (saved — re-enter to change)" : "API token"}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+                    className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent"
                   />
                   <input
                     value={projectKey}
                     onChange={(e) => setProjectKey(e.target.value.toUpperCase())}
                     placeholder="Project key (e.g. TACIT)"
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm uppercase text-white placeholder:normal-case placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+                    className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm uppercase text-foreground placeholder:normal-case placeholder:text-muted focus:border-accent"
                   />
                 </div>
                 <div className="mt-2 flex items-center gap-3">
                   <button
                     onClick={connect}
                     disabled={connecting || !baseUrl || !email || !token}
-                    className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#0a0a0c] transition-opacity hover:bg-amber-300 disabled:opacity-40"
+                    className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-opacity enabled:hover:bg-accent-hover disabled:opacity-40"
                   >
                     {connecting ? "Connecting…" : status?.connected ? "Update connection" : "Connect"}
                   </button>
-                  <span className="text-[11px] text-neutral-600">
+                  <span className="text-[11px] text-muted">
                     Token from id.atlassian.com/manage-profile/security/api-tokens
                   </span>
                 </div>
                 {connectMsg && (
-                  <p className="mt-2 text-[12px] text-neutral-400">{connectMsg}</p>
+                  <p className="mt-2 text-[12px] text-ink">{connectMsg}</p>
                 )}
               </div>
 
               {/* Import — pulls the tickets into memory using the key above */}
-              <div className="border-t border-white/[0.06] pt-3">
-                <p className="mb-2 text-[12px] font-medium uppercase tracking-widest text-neutral-600">
+              <div className="border-t border-line pt-3">
+                <p className="mb-2 text-[12px] font-medium uppercase tracking-widest text-muted">
                   Import issues into memory
                 </p>
-                <details className="mb-3 text-xs text-neutral-400">
-                  <summary className="cursor-pointer text-neutral-300">Confirm deleted Jira tickets</summary>
-                  <label className="mt-2 block text-neutral-300">
+                <details className="mb-3 text-xs text-ink">
+                  <summary className="cursor-pointer text-ink">Confirm deleted Jira tickets</summary>
+                  <label className="mt-2 block text-ink">
                     Deleted issue keys
                     <textarea
                       value={deletedKeys}
                       onChange={(event) => setDeletedKeys(event.target.value)}
                       aria-describedby={deletionHelpId}
                       rows={2}
-                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-neutral-100"
+                      className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-foreground"
                     />
                   </label>
                   <p id={deletionHelpId} className="mt-1">
@@ -205,11 +202,11 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
                   <button
                     onClick={runImport}
                     disabled={importing || !projectKey.trim()}
-                    className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#0a0a0c] transition-opacity hover:bg-amber-300 disabled:opacity-40"
+                    className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-opacity enabled:hover:bg-accent-hover disabled:opacity-40"
                   >
                     {importing ? "Importing…" : projectKey.trim() ? `Import ${projectKey.trim()}` : "Import"}
                   </button>
-                  <span className="text-[11px] text-neutral-600">
+                  <span className="text-[11px] text-muted">
                     {projectKey.trim()
                       ? "Pulls tickets from the project key above into this project's memory. Re-run anytime to re-sync."
                       : "Enter a project key above first."}
@@ -219,8 +216,8 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
                   <p
                     className={`mt-2 rounded-lg border px-3 py-2 text-[13px] ${
                       importMsg.ok
-                        ? "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-200"
-                        : "border-red-500/20 bg-red-500/[0.06] text-red-300"
+                        ? "border-success/35 bg-success/12 text-success"
+                        : "border-danger/35 bg-danger/12 text-danger"
                     }`}
                   >
                     {importMsg.ok ? "✓ " : ""}
@@ -244,7 +241,7 @@ function JiraGlyph() {
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinejoin="round"
-        className="text-amber-400"
+        className="text-accent"
       />
     </svg>
   );

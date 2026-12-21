@@ -46,17 +46,20 @@ export default function AgentsPage() {
   }, [load]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 py-8">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">Agents</h1>
-          <p className="text-xs text-neutral-500">
-            Autonomous agents run locally via <code>claude -p</code> with repo + Jira access.
+          <h1 className="archive-heading">Agents</h1>
+          <p className="mt-3 text-sm text-muted">
+            Manage your project&apos;s agents, schedules, and run history.
           </p>
         </div>
         <button
           onClick={() => setShowNew((s) => !s)}
-          className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-medium text-[#0a0a0c]"
+          aria-expanded={showNew}
+          className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+            showNew ? "border-line-strong bg-surface text-ink hover:bg-hover" : "border-transparent bg-accent text-accent-ink hover:bg-accent-hover"
+          }`}
         >
           {showNew ? "Close" : "+ New agent"}
         </button>
@@ -74,9 +77,9 @@ export default function AgentsPage() {
 
       <div className="mt-6 space-y-3">
         {loading ? (
-          <p className="text-sm text-neutral-500">Loading…</p>
+          <p className="text-sm text-muted">Loading…</p>
         ) : agents.length === 0 ? (
-          <p className="text-sm text-neutral-500">No agents yet. Create one to get started.</p>
+          <p className="text-sm text-muted">No agents yet. Create one to get started.</p>
         ) : (
           agents.map((a) => (
             <AgentCard
@@ -113,26 +116,26 @@ function AgentCard({
       : "";
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
         <button onClick={onOpen} className="min-w-0 text-left">
           <div className="flex items-center gap-2">
-            <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            <span className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
               {TYPE_LABEL[agent.type]}
             </span>
-            <span className="text-sm font-medium text-white hover:underline">{agent.name}</span>
+            <span className="text-sm font-medium text-foreground hover:underline">{agent.name}</span>
             {agent.schedule_cron && (
-              <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-neutral-400">
+              <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
                 ⏱ {agent.schedule_cron}
               </span>
             )}
             {watchInfo && (
-              <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+              <span className="rounded bg-info/12 px-1.5 py-0.5 text-[10px] text-info">
                 👀 {watchInfo}
               </span>
             )}
           </div>
-          <p className="mt-1 text-[12px] text-neutral-500">
+          <p className="mt-1 text-[12px] text-muted">
             {Object.entries(agent.config)
               .map(([k, v]) => `${k}: ${v}`)
               .join(" · ") || TYPE_DESC[agent.type]}
@@ -140,7 +143,7 @@ function AgentCard({
         </button>
         <button
           onClick={onRun}
-          className="shrink-0 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-neutral-200 hover:bg-white/5"
+          className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-xs text-foreground hover:bg-hover"
         >
           {agent.type === "scrum" ? "Open" : "Run now"}
         </button>
@@ -149,7 +152,7 @@ function AgentCard({
       {run && (
         <button
           onClick={onOpen}
-          className="mt-3 flex w-full flex-wrap items-center gap-2 rounded-lg border border-white/[0.05] bg-black/20 p-3 text-left"
+          className="mt-3 flex w-full flex-wrap items-center gap-2 rounded-lg border border-line bg-inset p-3 text-left"
         >
           <StatusBadge status={run.status} />
           {res?.verdict && (
@@ -158,10 +161,10 @@ function AgentCard({
             </Badge>
           )}
           {res?.severity && <Badge tone={sevTone(res.severity)}>severity: {res.severity}</Badge>}
-          {run.jira_ref && <span className="text-[11px] text-blue-300">→ {run.jira_ref}</span>}
-          {run.pr_ref && <span className="text-[11px] text-blue-300">→ PR #{run.pr_ref}</span>}
+          {run.jira_ref && <span className="text-[11px] text-info">→ {run.jira_ref}</span>}
+          {run.pr_ref && <span className="text-[11px] text-info">→ PR #{run.pr_ref}</span>}
           {res?.summary && (
-            <span className="w-full text-[12px] text-neutral-300">{res.summary}</span>
+            <span className="w-full text-[12px] text-ink">{res.summary}</span>
           )}
         </button>
       )}
@@ -205,23 +208,24 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
-      <div className="flex gap-2">
+    <div className="mt-4 rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Agent type">
         {(["tester", "pr_security", "scrum"] as AgentType[]).map((t) => (
           <button
             key={t}
             onClick={() => setType(t)}
-            className={`rounded-lg px-3 py-1.5 text-xs ${
+            aria-pressed={type === t}
+            className={`rounded-lg border px-3 py-1.5 text-xs ${
               type === t
-                ? "bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/30"
-                : "bg-white/[0.03] text-neutral-400"
+                ? "border-accent-line bg-accent-soft text-accent"
+                : "border-line bg-inset text-ink hover:bg-hover"
             }`}
           >
             {TYPE_LABEL[t]}
           </button>
         ))}
       </div>
-      <p className="mt-2 text-[12px] text-neutral-500">{TYPE_DESC[type]}</p>
+      <p className="mt-2 text-[12px] text-muted">{TYPE_DESC[type]}</p>
 
       <datalist id="repo-branches">
         {branches.map((b) => (
@@ -258,7 +262,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
         )}
         {type === "scrum" && (
           <>
-            <p className="text-[12px] text-neutral-500">
+            <p className="text-[12px] text-muted">
               Watches a folder of transcripts. A daily scan processes each new transcript in one
               run, auto-detecting the tickets it mentions (e.g. <code>CRM360-22</code>) and logging
               any decisions.
@@ -281,7 +285,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
       <button
         onClick={create}
         disabled={saving}
-        className="mt-3 rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-[#0a0a0c] disabled:opacity-50"
+        className="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
       >
         {saving ? "Creating…" : "Create agent"}
       </button>
@@ -290,12 +294,12 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-neutral-100 focus:border-amber-400/40 focus:outline-none";
+  "w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground focus:border-accent";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-neutral-500">{label}</span>
+      <span className="mb-1 block text-[11px] text-muted">{label}</span>
       {children}
     </label>
   );

@@ -40,8 +40,8 @@ export default function CitationText({
             disabled={!available}
             className={`mx-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 align-baseline text-[12px] font-medium transition-colors ${
               available
-                ? "cursor-pointer bg-amber-400/15 text-amber-300 hover:bg-amber-400/25"
-                : "cursor-default bg-white/5 text-neutral-400"
+                ? "cursor-pointer bg-accent-soft text-accent hover:bg-hover"
+                : "cursor-default bg-surface text-ink"
             }`}
             title={available ? "View saved source" : source?.unavailable_reason ?? "No unique saved source for this citation"}
           >

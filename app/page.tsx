@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import CitationText from "@/components/CitationText";
 import ConnectJira from "@/components/ConnectJira";
 import SourceReview from "@/components/SourceReview";
@@ -33,30 +34,18 @@ interface Conversation {
   title: string | null;
 }
 
-const EXAMPLES = [
-  "Why did we kill the App Marketplace?",
-  "What caused the September sync outage and how do we prevent it?",
-  "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, no manual review.",
-  "Show me the recorded decisions.",
-];
-
-// Empty-state suggestion cards (tag + prompt), styled after the product design.
-const SUGGESTIONS: { tag: string; tagCls: string; label: string }[] = [
+const SUGGESTIONS = [
   {
-    tag: "Remembered",
-    tagCls: "bg-amber-400/15 text-amber-300",
-    label: "Why did we kill the App Marketplace?",
+    label: "Recall a decision",
+    prompt: "What decisions has this project made recently, and why?",
   },
   {
-    tag: "Pre-mortem",
-    tagCls: "bg-fuchsia-500/15 text-fuchsia-300",
-    label:
-      "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, no manual review.",
+    label: "Revisit an incident",
+    prompt: "What did we learn from past incidents in this project?",
   },
   {
-    tag: "Decisions",
-    tagCls: "bg-emerald-500/15 text-emerald-300",
-    label: "Show me the recorded decisions.",
+    label: "Surface assumptions",
+    prompt: "What assumptions are behind our recent project decisions?",
   },
 ];
 
@@ -69,14 +58,14 @@ const MODE_CHIPS: { label: string; starter: string }[] = [
 
 // Every capability Chat can auto-route to, grouped for the "Prompt ideas" panel.
 const CATEGORY_STYLE: Record<string, string> = {
-  Memory: "bg-sky-500/15 text-sky-300",
-  Status: "bg-indigo-500/15 text-indigo-300",
-  Codebase: "bg-violet-500/15 text-violet-300",
-  Foresight: "bg-fuchsia-500/15 text-fuchsia-300",
-  Assumptions: "bg-amber-500/15 text-amber-300",
-  Decisions: "bg-emerald-500/15 text-emerald-300",
-  Capture: "bg-teal-500/15 text-teal-300",
-  General: "bg-white/10 text-neutral-300",
+  Memory: "bg-info/12 text-info",
+  Status: "bg-info/12 text-info",
+  Codebase: "bg-note/12 text-note",
+  Foresight: "bg-note/12 text-note",
+  Assumptions: "bg-warning/12 text-warning",
+  Decisions: "bg-success/12 text-success",
+  Capture: "bg-success/12 text-success",
+  General: "bg-hover text-ink",
 };
 
 const PROMPT_IDEAS: { category: string; prompt: string }[] = [
@@ -110,7 +99,6 @@ function CategoryTag({ category }: { category: string }) {
 }
 
 export default function ChatPage() {
-  const { project } = useSession();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -121,6 +109,7 @@ export default function ChatPage() {
   const answerAnchorRef = useRef<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showHints, setShowHints] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
     activeIdRef.current = activeId;
@@ -256,29 +245,31 @@ export default function ChatPage() {
   const streaming = messages.some((m) => m.status === "streaming");
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] w-full">
+    <div className="chat-layout">
       {/* Conversation list */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/[0.06] md:flex">
-        <div className="p-3">
+      <aside id="chat-history" aria-label="Conversation history" className="chat-history" data-open={showHistory}>
+        <div className="chat-history-top">
+          <span>History</span>
           <button
-            onClick={newChat}
-            className="w-full rounded-lg bg-amber-400 px-3 py-2 text-sm font-medium text-[#0a0a0c]"
+            onClick={() => { newChat(); setShowHistory(false); }}
+            className="chat-utility"
           >
             + New chat
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {conversations.length === 0 ? (
-            <p className="px-2 py-3 text-[12px] text-neutral-600">No conversations yet.</p>
+            <p className="px-2 py-3 text-xs text-muted">No conversations yet.</p>
           ) : (
             conversations.map((c) => (
               <button
                 key={c.id}
-                onClick={() => openConversation(c.id)}
+                onClick={() => { openConversation(c.id); setShowHistory(false); }}
+                aria-current={c.id === activeId ? "true" : undefined}
                 className={`mb-1 block w-full truncate rounded-lg px-3 py-2 text-left text-[13px] ${
                   c.id === activeId
-                    ? "bg-white/[0.06] text-neutral-100"
-                    : "text-neutral-400 hover:bg-white/[0.04]"
+                    ? "bg-surface text-foreground"
+                    : "text-ink hover:bg-hover"
                 }`}
                 title={c.title ?? "Untitled"}
               >
@@ -290,62 +281,59 @@ export default function ChatPage() {
       </aside>
 
       {/* Chat thread */}
-      <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
-        <div className="flex items-center justify-between px-6 pt-6">
-          <div>
-            <h1 className="text-lg font-semibold text-white">Chat</h1>
-            <p className="text-xs text-neutral-500">
-              Ask, analyze, and capture — {project?.name ?? "this project"}
-            </p>
-          </div>
+      <div className="chat-stage">
+        <div className="chat-stage-top">
+          {empty ? <span className="chat-stage-label">Chat</span> : <h1 className="chat-stage-label">Chat</h1>}
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowHints((s) => !s)}
-              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-neutral-300 hover:bg-white/5"
+              aria-expanded={showHints}
+              className="chat-utility"
             >
-              💡 Prompt ideas
+              Prompt ideas
             </button>
             <button
-              onClick={newChat}
-              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-neutral-300 hover:bg-white/5 md:hidden"
+              onClick={() => setShowHistory((open) => !open)}
+              aria-expanded={showHistory}
+              aria-controls="chat-history"
+              className="chat-utility chat-history-toggle"
             >
-              + New
+              {showHistory ? "Close history" : "History"}
             </button>
           </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        <div ref={scrollRef} className="chat-scroll">
           {empty ? (
-            <div className="mx-auto max-w-xl pt-10">
-              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-400">
-                Organizational memory
-              </p>
-              <h1 className="text-[2rem] font-extrabold leading-[1.12] tracking-tight text-white">
-                Ask the team what it already knows.
-              </h1>
-              <p className="mt-3 text-[15px] leading-relaxed text-neutral-400">
-                Every ticket, doc, transcript and commit in{" "}
-                {project?.name ?? "this project"} is in memory. Answers come back with the
-                full decision trail attached.
-              </p>
-              <div className="mt-7 grid gap-2.5">
+            <div className="chat-welcome">
+              <div className="chat-intro">
+                <div className="chat-intro-copy">
+                  <h1>What does your project remember?</h1>
+                  <p>Ask about decisions, incidents, and project history. Follow the sources back to the original record.</p>
+                </div>
+                <Image
+                  src="/tacit-archive.webp"
+                  alt=""
+                  width={960}
+                  height={640}
+                  loading="eager"
+                  sizes="(max-width: 680px) 50vw, (max-width: 1100px) 45vw, 540px"
+                  className="chat-art"
+                />
+              </div>
+              <div className="chat-suggestions">
                 {SUGGESTIONS.map((s) => (
                   <button
                     key={s.label}
-                    onClick={() => send(s.label)}
-                    className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4 py-4 text-left transition-all hover:-translate-y-px hover:border-amber-400/40"
+                    onClick={() => send(s.prompt)}
+                    className="chat-suggestion"
                   >
-                    <span
-                      className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-[0.1em] ${s.tagCls}`}
-                    >
-                      {s.tag}
-                    </span>
-                    <span className="flex-1 text-[14px] text-neutral-200">{s.label}</span>
-                    <span className="text-[15px] text-neutral-600 group-hover:text-amber-400">↵</span>
+                    <span>{s.label}</span>
+                    <span aria-hidden="true">↗</span>
                   </button>
                 ))}
               </div>
-              <div className="mt-6">
+              <div className="mt-4">
                 <ConnectJira />
               </div>
             </div>
@@ -361,14 +349,12 @@ export default function ChatPage() {
         </div>
 
         {showHints && (
-          <div className="mx-6 mb-2 max-h-[45vh] overflow-y-auto rounded-xl border border-white/10 bg-[#0d0d10] p-3 shadow-2xl">
+          <div className="mx-6 mb-2 max-h-[45vh] overflow-y-auto rounded-xl border border-line-strong bg-surface p-3 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-[12px] font-medium text-neutral-200">
-                Prompt ideas — chat auto-routes each to the right capability
-              </p>
+              <p className="text-[12px] font-medium text-foreground">Prompt ideas</p>
               <button
                 onClick={() => setShowHints(false)}
-                className="text-[11px] text-neutral-500 hover:text-neutral-300"
+                className="text-[11px] text-muted hover:text-ink"
               >
                 Close
               </button>
@@ -381,29 +367,29 @@ export default function ChatPage() {
                     setShowHints(false);
                     send(p.prompt);
                   }}
-                  className="flex w-full items-start gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-left hover:border-amber-400/30 hover:bg-white/[0.04]"
+                  className="flex w-full items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-accent-line hover:bg-hover"
                 >
                   <CategoryTag category={p.category} />
-                  <span className="text-[13px] text-neutral-300">{p.prompt}</span>
+                  <span className="text-[13px] text-ink">{p.prompt}</span>
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        <div className="px-6 pb-5 pt-1">
-          <div className="mb-2.5 flex gap-1.5">
+        <div className="chat-compose-area">
+          <div className="chat-modes">
             {MODE_CHIPS.map((c) => (
               <button
                 key={c.label}
                 onClick={() => setInput(c.starter)}
-                className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11.5px] font-bold text-neutral-300 transition-colors hover:border-amber-400/40 hover:text-amber-200"
+                className="chat-utility"
               >
                 {c.label}
               </button>
             ))}
           </div>
-          <div className="flex items-end gap-2.5 rounded-[18px] border border-white/[0.12] bg-white/[0.03] py-2.5 pl-4 pr-2.5 shadow-2xl shadow-black/30 transition-colors focus-within:border-amber-400/40">
+          <div className="chat-composer">
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -414,22 +400,23 @@ export default function ChatPage() {
                 }
               }}
               rows={1}
-              placeholder="Ask a question, paste a plan, or type / for a command…"
-              className="max-h-40 flex-1 resize-none border-none bg-transparent py-1.5 text-[14.5px] text-neutral-100 placeholder:text-neutral-600 focus:outline-none"
+              aria-label="Message Tacit"
+              placeholder="Ask about your project…"
+              className="max-h-40 min-w-0 flex-1 resize-none border-none bg-transparent py-2 text-sm text-foreground placeholder:text-muted focus:outline-none"
             />
             <button
               onClick={() => send(input)}
               disabled={sending || !input.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-[15px] font-extrabold text-[#14100a] shadow-[0_0_20px_rgba(251,191,36,0.3)] transition-opacity disabled:opacity-40"
-              title="Send"
+              className="chat-send"
+              aria-label="Send"
             >
               {sending ? "…" : "↑"}
             </button>
           </div>
-          <p className="mt-2 text-center font-mono text-[10.5px] text-neutral-600">
+          <p className="chat-compose-note">
             {streaming
               ? "generating… keeps running if you switch tabs"
-              : `answers cite sources · memory scoped to ${project?.name ?? "this project"}`}
+              : "Enter to send · Shift + Enter for a new line"}
           </p>
         </div>
       </div>
@@ -446,7 +433,7 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-amber-400/[0.12] px-4 py-2.5 text-sm text-amber-50">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent-soft px-4 py-2.5 text-sm text-accent">
           {msg.content}
         </div>
       </div>
@@ -457,20 +444,20 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
     <div
       id={msg.id === undefined ? undefined : `answer-${msg.id}`}
       tabIndex={msg.id === undefined ? undefined : -1}
-      className="flex gap-3.5 rounded-xl focus:outline-1 focus:outline-offset-4 focus:outline-amber-400/40"
+      className="flex gap-3.5 rounded-xl focus:outline-1 focus:outline-offset-4 focus:outline-accent"
     >
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-br from-amber-300 to-amber-600 text-[13px] font-extrabold text-[#14100a] shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-[13px] font-extrabold text-accent">
         T
       </div>
       <div className="min-w-0 flex-1 space-y-3.5">
         {msg.mode && (
-          <div className="text-[12px] font-bold text-neutral-100">{msg.mode}</div>
+          <div className="text-[12px] font-bold text-foreground">{msg.mode}</div>
         )}
-        <div className="text-[15px] leading-[1.7] text-neutral-200">
+        <div className="text-[15px] leading-[1.7] text-foreground">
           {msg.content ? (
             <CitationText text={msg.content} streaming={streaming} sources={msg.sources} onOpen={openSource} />
           ) : (
-            <span className="animate-pulse text-neutral-500">Thinking…</span>
+            <span className="animate-pulse text-muted">Thinking…</span>
           )}
         </div>
 
@@ -497,16 +484,16 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
                 type="button"
                 onClick={() => openSource(s)}
                 disabled={!!s.unavailable_reason || s.content == null}
-                className="flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] py-1.5 pl-1.5 pr-3 text-[11.5px] font-medium text-neutral-300 transition-colors enabled:hover:border-amber-400/40 enabled:hover:text-white disabled:opacity-60"
+                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface py-1.5 pl-1.5 pr-3 text-[11.5px] font-medium text-ink transition-colors enabled:hover:border-accent-line enabled:hover:text-foreground disabled:opacity-60"
                 title={s.unavailable_reason ?? s.title ?? "View saved source"}
               >
-                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-amber-400/15 font-mono text-[10px] text-amber-300">
+                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-accent-soft font-mono text-[10px] text-accent">
                   {i + 1}
                 </span>
                 <span className="max-w-[220px] truncate">{s.title ?? s.source_id}</span>
-                {s.unavailable_reason && <span className="text-neutral-400">Unavailable</span>}
+                {s.unavailable_reason && <span className="text-ink">Unavailable</span>}
                 {s.linked_jira_key && (
-                  <span className="font-mono text-[10px] text-neutral-500">{s.linked_jira_key}</span>
+                  <span className="font-mono text-[10px] text-muted">{s.linked_jira_key}</span>
                 )}
               </button>
             ))}
@@ -526,28 +513,28 @@ interface AssumptionItem {
 
 function AssumptionCards({ items }: { items: AssumptionItem[] }) {
   const riskColor: Record<string, string> = {
-    high: "bg-red-500/15 text-red-300",
-    medium: "bg-amber-500/15 text-amber-300",
-    low: "bg-emerald-500/15 text-emerald-300",
+    high: "bg-danger/12 text-danger",
+    medium: "bg-warning/12 text-warning",
+    low: "bg-success/12 text-success",
   };
   return (
     <div className="space-y-2">
       {items.map((a, i) => (
-        <div key={i} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+        <div key={i} className="rounded-xl border border-line bg-surface p-3">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-[13px] font-medium text-neutral-100">{a.text}</p>
+            <p className="text-[13px] font-medium text-foreground">{a.text}</p>
             <div className="flex shrink-0 gap-1">
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${riskColor[a.risk] ?? "bg-white/5 text-neutral-400"}`}>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] ${riskColor[a.risk] ?? "bg-surface text-ink"}`}>
                 {a.risk}
               </span>
-              <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-neutral-400">
+              <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
                 {a.stated_or_implicit}
               </span>
             </div>
           </div>
           {a.why_load_bearing && (
-            <p className="mt-1.5 text-[12px] text-neutral-400">
-              <span className="text-neutral-500">If false: </span>
+            <p className="mt-1.5 text-[12px] text-ink">
+              <span className="text-muted">If false: </span>
               {a.why_load_bearing}
             </p>
           )}
@@ -570,27 +557,27 @@ interface DecisionItem {
 
 function DecisionCards({ items }: { items: DecisionItem[] }) {
   const outcomeColor: Record<string, string> = {
-    killed: "bg-red-500/15 text-red-300",
-    failed: "bg-red-500/15 text-red-300",
-    succeeded: "bg-emerald-500/15 text-emerald-300",
-    active: "bg-blue-500/15 text-blue-300",
-    unknown: "bg-white/5 text-neutral-400",
+    killed: "bg-danger/12 text-danger",
+    failed: "bg-danger/12 text-danger",
+    succeeded: "bg-success/12 text-success",
+    active: "bg-info/12 text-info",
+    unknown: "bg-surface text-ink",
   };
   if (!items.length) return null;
   return (
     <div className="space-y-2">
       {items.map((d, i) => (
-        <div key={i} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+        <div key={i} className="rounded-xl border border-line bg-surface p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold text-neutral-100">{d.title}</p>
+            <p className="text-[13px] font-semibold text-foreground">{d.title}</p>
             {d.outcome && (
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${outcomeColor[d.outcome] ?? "bg-white/5 text-neutral-400"}`}>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] ${outcomeColor[d.outcome] ?? "bg-surface text-ink"}`}>
                 {d.outcome}
               </span>
             )}
           </div>
-          {d.decision && <p className="mt-1 text-[12px] text-neutral-300">{d.decision}</p>}
-          {d.reasoning && <p className="mt-1 text-[12px] text-neutral-500">{d.reasoning}</p>}
+          {d.decision && <p className="mt-1 text-[12px] text-ink">{d.decision}</p>}
+          {d.reasoning && <p className="mt-1 text-[12px] text-muted">{d.reasoning}</p>}
           {typeof d.id === "number" && d.source_ids?.length ? (
             <div className="mt-3"><DecisionSources decisionId={d.id} sourceIds={d.source_ids} /></div>
           ) : null}

@@ -31,42 +31,42 @@ export default function JiraPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-8">
-      <h1 className="text-lg font-semibold text-white">Jira</h1>
-      <p className="mt-1 text-xs text-neutral-500">
+      <h1 className="text-lg font-semibold text-foreground">Jira</h1>
+      <p className="mt-1 text-xs text-muted">
         Manage the Jira connection for{" "}
-        <span className="text-neutral-300">{project?.name ?? "this project"}</span>. Credentials are
+        <span className="text-ink">{project?.name ?? "this project"}</span>. Credentials are
         stored per project — each project has its own isolated connection and memory.
       </p>
 
-      <div className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+      <div className="mt-4 rounded-xl border border-line bg-surface p-4">
         <div className="flex items-center gap-2">
           <span
             className={`h-2 w-2 rounded-full ${
-              status?.connected ? "bg-emerald-400" : "bg-neutral-600"
+              status?.connected ? "bg-success" : "bg-line-strong"
             }`}
           />
-          <span className="text-sm text-neutral-200">
+          <span className="text-sm text-foreground">
             {status?.connected ? "Connected" : "Not connected"}
           </span>
           {status?.jira_project_key && (
-            <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-neutral-400">
+            <span className="rounded bg-surface px-2 py-0.5 text-[11px] text-ink">
               key: {status.jira_project_key}
             </span>
           )}
         </div>
         {status?.jira_base_url && (
-          <p className="mt-2 text-[12px] text-neutral-500">
+          <p className="mt-2 text-[12px] text-muted">
             {status.jira_base_url} · {status.jira_email}
           </p>
         )}
         {docCount != null && (
-          <p className="mt-1 text-[12px] text-neutral-500">{docCount} imported issues in memory</p>
+          <p className="mt-1 text-[12px] text-muted">{docCount} imported issues in memory</p>
         )}
       </div>
 
       <ConnectJira defaultOpen />
 
-      <p className="mt-4 text-[12px] text-neutral-600">
+      <p className="mt-4 text-[12px] text-muted">
         Tip: switch projects from the top bar (e.g. NimbusPay ↔ CRM360). Each project&apos;s Jira
         connection and imported issues are completely separate.
       </p>

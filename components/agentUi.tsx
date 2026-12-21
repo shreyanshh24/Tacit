@@ -47,11 +47,11 @@ export function Badge({
   children: React.ReactNode;
 }) {
   const map: Record<Tone, string> = {
-    green: "bg-emerald-500/15 text-emerald-300",
-    red: "bg-red-500/15 text-red-300",
-    amber: "bg-amber-500/15 text-amber-300",
-    blue: "bg-blue-500/15 text-blue-300",
-    gray: "bg-white/5 text-neutral-400",
+    green: "bg-success/12 text-success",
+    red: "bg-danger/12 text-danger",
+    amber: "bg-warning/12 text-warning",
+    blue: "bg-info/12 text-info",
+    gray: "bg-surface text-ink",
   };
   return (
     <span className={`rounded px-1.5 py-0.5 text-[10px] ${map[tone]}`}>
@@ -111,7 +111,7 @@ export function TestGrid({
 
   if (tests.length === 0) {
     return (
-      <div className="rounded-lg border border-white/[0.06] bg-black/20 p-6 text-center text-[13px] text-neutral-400">
+      <div className="rounded-lg border border-line bg-inset p-6 text-center text-[13px] text-ink">
         {running ? (
           <span className="animate-pulse">
             The agent is reading the ticket and figuring out what to test…
@@ -126,14 +126,14 @@ export function TestGrid({
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
-        <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300">
+        <span className="rounded-full bg-success/12 px-2.5 py-1 font-medium text-success">
           ✓ {passed} passed
         </span>
-        <span className="rounded-full bg-red-500/15 px-2.5 py-1 font-medium text-red-300">
+        <span className="rounded-full bg-danger/12 px-2.5 py-1 font-medium text-danger">
           ✗ {failed} failed
         </span>
         {pending > 0 && (
-          <span className="rounded-full bg-white/5 px-2.5 py-1 text-neutral-400">
+          <span className="rounded-full bg-surface px-2.5 py-1 text-ink">
             {pending} {running ? "running…" : "pending"}
           </span>
         )}
@@ -154,24 +154,24 @@ function TestCard({ test }: { test: TestCase }) {
     { box: string; icon: string; label: string }
   > = {
     pass: {
-      box: "border-emerald-500/30 bg-emerald-500/[0.07]",
+      box: "border-success/35 bg-success/12",
       icon: "✓",
-      label: "text-emerald-300",
+      label: "text-success",
     },
     fail: {
-      box: "border-red-500/30 bg-red-500/[0.07]",
+      box: "border-danger/35 bg-danger/12",
       icon: "✗",
-      label: "text-red-300",
+      label: "text-danger",
     },
     running: {
-      box: "border-amber-400/30 bg-amber-400/[0.06] animate-pulse",
+      box: "border-accent-line bg-accent-soft animate-pulse",
       icon: "⋯",
-      label: "text-amber-300",
+      label: "text-accent",
     },
     pending: {
-      box: "border-white/[0.08] bg-white/[0.02]",
+      box: "border-line bg-surface",
       icon: "○",
-      label: "text-neutral-500",
+      label: "text-muted",
     },
   };
   const s = style[test.status];
@@ -179,9 +179,9 @@ function TestCard({ test }: { test: TestCase }) {
     <div className={`flex gap-2.5 rounded-lg border p-3 ${s.box}`}>
       <span className={`mt-0.5 text-[15px] leading-none ${s.label}`}>{s.icon}</span>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-neutral-100">{test.name}</p>
+        <p className="text-[13px] font-medium text-foreground">{test.name}</p>
         {test.detail && (
-          <p className="mt-0.5 text-[12px] leading-snug text-neutral-400">
+          <p className="mt-0.5 text-[12px] leading-snug text-ink">
             {test.detail}
           </p>
         )}
@@ -210,7 +210,7 @@ export function StepGrid({
 }) {
   if (steps.length === 0) {
     return (
-      <div className="rounded-lg border border-white/[0.06] bg-black/20 p-6 text-center text-[13px] text-neutral-400">
+      <div className="rounded-lg border border-line bg-inset p-6 text-center text-[13px] text-ink">
         {running ? (
           <span className="animate-pulse">{emptyLabel ?? "Working…"}</span>
         ) : (
@@ -230,11 +230,11 @@ export function StepGrid({
 
 function StepCardView({ step }: { step: StepCard }) {
   const toneBox: Record<string, string> = {
-    green: "border-emerald-500/30 bg-emerald-500/[0.07]",
-    red: "border-red-500/30 bg-red-500/[0.07]",
-    amber: "border-amber-400/30 bg-amber-400/[0.06]",
-    blue: "border-sky-500/30 bg-sky-500/[0.07]",
-    gray: "border-white/[0.08] bg-white/[0.02]",
+    green: "border-success/35 bg-success/12",
+    red: "border-danger/35 bg-danger/12",
+    amber: "border-warning/35 bg-warning/12",
+    blue: "border-info/35 bg-info/12",
+    gray: "border-line bg-surface",
   };
   const icon: Record<StepCard["status"], string> = {
     running: "⋯",
@@ -245,17 +245,17 @@ function StepCardView({ step }: { step: StepCard }) {
   };
   const box =
     step.status === "running"
-      ? "border-amber-400/30 bg-amber-400/[0.06] animate-pulse"
+      ? "border-accent-line bg-accent-soft animate-pulse"
       : toneBox[step.tone ?? "gray"] ?? toneBox.gray;
   return (
     <div className={`flex gap-2.5 rounded-lg border p-3 ${box}`}>
-      <span className="mt-0.5 text-[15px] leading-none text-neutral-200">
+      <span className="mt-0.5 text-[15px] leading-none text-foreground">
         {icon[step.status]}
       </span>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-neutral-100">{step.label}</p>
+        <p className="text-[13px] font-medium text-foreground">{step.label}</p>
         {step.detail && (
-          <p className="mt-0.5 text-[12px] leading-snug text-neutral-400">{step.detail}</p>
+          <p className="mt-0.5 text-[12px] leading-snug text-ink">{step.detail}</p>
         )}
       </div>
     </div>
@@ -273,10 +273,10 @@ export function LogTerminal({ log, live }: { log: string; live?: boolean }) {
   return (
     <div
       ref={ref}
-      className="max-h-[28rem] overflow-auto rounded-lg border border-white/[0.06] bg-black/50 p-3 font-mono text-[11.5px] leading-relaxed"
+      className="max-h-[28rem] overflow-auto rounded-lg border border-line bg-inset p-3 font-mono text-[11.5px] leading-relaxed"
     >
       {log.trim() === "" ? (
-        <span className="text-neutral-600">Waiting for the agent to start…</span>
+        <span className="text-muted">Waiting for the agent to start…</span>
       ) : (
         lines.map((l, i) => <LogLine key={i} line={l} />)
       )}
@@ -288,18 +288,18 @@ function LogLine({ line }: { line: string }) {
   const t = line.trimStart();
   if (t.startsWith("■"))
     return (
-      <div className="mt-2 font-semibold text-amber-300">
+      <div className="mt-2 font-semibold text-accent">
         {line.replace(/^\s*■\s*/, "▸ ")}
       </div>
     );
-  if (t.startsWith("▸")) return <div className="text-sky-300/90">{line}</div>;
+  if (t.startsWith("▸")) return <div className="text-info">{line}</div>;
   if (t.startsWith("⚙"))
-    return <div className="text-emerald-300/90 whitespace-pre-wrap">{line}</div>;
+    return <div className="text-success whitespace-pre-wrap">{line}</div>;
   if (t.startsWith("→"))
-    return <div className="text-neutral-500 whitespace-pre-wrap">{line}</div>;
+    return <div className="text-muted whitespace-pre-wrap">{line}</div>;
   if (t.startsWith("✖"))
-    return <div className="text-red-300 whitespace-pre-wrap">{line}</div>;
-  return <div className="text-neutral-300 whitespace-pre-wrap">{line || " "}</div>;
+    return <div className="text-danger whitespace-pre-wrap">{line}</div>;
+  return <div className="text-ink whitespace-pre-wrap">{line || " "}</div>;
 }
 
 /** Render the structured result of a finished run (all three agent types). */
@@ -325,27 +325,27 @@ export function ResultView({
           <Badge tone={sevTone(res.severity)}>severity: {res.severity}</Badge>
         )}
         {jira_ref && (
-          <span className="text-[11px] text-blue-300">→ posted to {jira_ref}</span>
+          <span className="text-[11px] text-info">→ posted to {jira_ref}</span>
         )}
         {pr_ref && (
-          <span className="text-[11px] text-blue-300">
+          <span className="text-[11px] text-info">
             → commented on PR #{pr_ref}
           </span>
         )}
       </div>
 
-      {res.summary && <p className="text-[13px] text-neutral-200">{res.summary}</p>}
-      {res.tests && <p className="text-[12px] text-neutral-400">{res.tests}</p>}
-      {res.error && <p className="text-[12px] text-red-300">⚠ {res.error}</p>}
+      {res.summary && <p className="text-[13px] text-foreground">{res.summary}</p>}
+      {res.tests && <p className="text-[12px] text-ink">{res.tests}</p>}
+      {res.error && <p className="text-[12px] text-danger">⚠ {res.error}</p>}
 
       {res.findings && res.findings.length > 0 && (
         <ul className="space-y-1.5">
           {res.findings.map((f, i) => (
-            <li key={i} className="text-[12px] text-neutral-300">
-              <span className="text-red-300">●</span> <b>{f.title}</b>
+            <li key={i} className="text-[12px] text-ink">
+              <span className="text-danger">●</span> <b>{f.title}</b>
               {f.severity ? <> <Badge tone={sevTone(f.severity)}>{f.severity}</Badge></> : null}
               {f.location ? (
-                <span className="text-neutral-500"> ({f.location})</span>
+                <span className="text-muted"> ({f.location})</span>
               ) : null}
               {f.detail ? <> — {f.detail}</> : null}
             </li>
@@ -354,7 +354,7 @@ export function ResultView({
       )}
 
       {res.decisionsRecorded ? (
-        <p className="text-[12px] text-sky-300">
+        <p className="text-[12px] text-info">
           🗂 Recorded {res.decisionsRecorded} decision
           {res.decisionsRecorded === 1 ? "" : "s"} to the project&apos;s Decisions log.
         </p>
@@ -365,16 +365,16 @@ export function ResultView({
           {res.updates.map((u, i) => (
             <div
               key={i}
-              className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3"
+              className="rounded-lg border border-line bg-surface p-3"
             >
               <div className="flex items-center gap-2">
                 <Badge tone="blue">{u.ticketKey}</Badge>
                 {u.summary && (
-                  <span className="text-[12px] text-neutral-300">{u.summary}</span>
+                  <span className="text-[12px] text-ink">{u.summary}</span>
                 )}
               </div>
               {u.comment && (
-                <pre className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-neutral-400">
+                <pre className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-ink">
                   {u.comment}
                 </pre>
               )}
@@ -385,10 +385,10 @@ export function ResultView({
 
       {res.comment && !res.updates && (
         <details className="text-[12px]">
-          <summary className="cursor-pointer text-neutral-500 hover:text-neutral-300">
+          <summary className="cursor-pointer text-muted hover:text-ink">
             Posted comment
           </summary>
-          <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-black/30 p-3 leading-relaxed text-neutral-300">
+          <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-inset p-3 leading-relaxed text-ink">
             {res.comment}
           </pre>
         </details>

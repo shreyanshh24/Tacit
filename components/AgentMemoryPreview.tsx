@@ -34,29 +34,29 @@ export default function AgentMemoryPreview({ agentId }: { agentId: number }) {
   }
 
   return (
-    <section className="mt-6 rounded-xl border border-white/10 p-4">
-      <h2 className="text-sm font-medium text-neutral-200">Project memory preview</h2>
+    <section className="mt-6 rounded-xl border border-line-strong p-4">
+      <h2 className="text-sm font-medium text-foreground">Project memory preview</h2>
       <form onSubmit={search} className="mt-2 flex flex-wrap items-end gap-2">
-        <label className="text-xs text-neutral-300">
+        <label className="text-xs text-ink">
           Jira issue key
           <input value={ticket} onChange={(event) => setTicket(event.target.value)} placeholder="TEAM-42"
-            className="mt-1 block rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+            className="mt-1 block rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-foreground" />
         </label>
         <button type="submit" disabled={loading || !ticket.trim()}
-          className="rounded-md bg-amber-400/15 px-3 py-2 text-sm text-amber-200 disabled:opacity-50">
+          className="rounded-md bg-accent-soft px-3 py-2 text-sm text-accent disabled:opacity-50">
           {loading ? "Searching…" : "Find saved decisions"}
         </button>
       </form>
-      {error && <p role="alert" className="mt-2 text-xs text-red-300">{error}</p>}
-      {result?.decisions.length === 0 && <p role="status" className="mt-2 text-xs text-neutral-400">No eligible saved decisions for {result.ticket}.</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+      {result?.decisions.length === 0 && <p role="status" className="mt-2 text-xs text-ink">No eligible saved decisions for {result.ticket}.</p>}
       {!!result?.decisions.length && (
         <ul aria-label={`Saved decisions for ${result.ticket}`} className="mt-3 space-y-3">
           {result.decisions.map((item) => (
             <li key={item.id} className="text-sm">
-              <Link href={item.href} className="text-amber-200 hover:underline">{item.title}</Link>
-              <p className="mt-1 break-words text-neutral-300">{item.decision}</p>
+              <Link href={item.href} className="text-accent hover:underline">{item.title}</Link>
+              <p className="mt-1 break-words text-ink">{item.decision}</p>
               {(item.savedAt || item.outcome) && (
-                <p className="mt-1 text-xs text-neutral-400">{[item.savedAt, item.outcome].filter(Boolean).join(" · ")}</p>
+                <p className="mt-1 text-xs text-ink">{[item.savedAt, item.outcome].filter(Boolean).join(" · ")}</p>
               )}
             </li>
           ))}

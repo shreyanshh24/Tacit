@@ -163,7 +163,7 @@ export default function AgentDetailPage() {
 
   if (!agent) {
     return (
-      <div className="mx-auto w-full max-w-3xl px-6 py-8 text-sm text-neutral-500">
+      <div className="mx-auto w-full max-w-3xl px-6 py-8 text-sm text-muted">
         Loading…
       </div>
     );
@@ -176,42 +176,42 @@ export default function AgentDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-8">
-      <Link href="/agents" className="text-[12px] text-neutral-500 hover:text-neutral-300">
+      <Link href="/agents" className="text-[12px] text-muted hover:text-ink">
         ← Agents
       </Link>
 
       <div className="mt-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            <span className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
               {TYPE_LABEL[agent.type]}
             </span>
-            <h1 className="text-lg font-semibold text-white">{agent.name}</h1>
+            <h1 className="text-lg font-semibold text-foreground">{agent.name}</h1>
           </div>
-          <p className="mt-1 text-[12px] text-neutral-500">{configStr || TYPE_DESC[agent.type]}</p>
+          <p className="mt-1 text-[12px] text-muted">{configStr || TYPE_DESC[agent.type]}</p>
           {agent.type === "pr_security" && (
-            <p className="mt-1 text-[11px] text-sky-300/80">
+            <p className="mt-1 text-[11px] text-info">
               👀 Watching branch{" "}
               <b>{String(agent.config.baseBranch || agent.config.branch || "main")}</b> — any new PR
               targeting it is reviewed automatically.
             </p>
           )}
           {agent.type === "scrum" && (
-            <p className="mt-1 text-[11px] text-sky-300/80">
+            <p className="mt-1 text-[11px] text-info">
               📁 Watching folder{" "}
               <b>{String(agent.config.folder || "data/crm360/01_Meeting_Transcripts")}</b> — each new
               transcript is processed in its own run.
             </p>
           )}
           {agent.schedule_cron && (
-            <p className="mt-1 text-[11px] text-neutral-500">⏱ schedule: {agent.schedule_cron}</p>
+            <p className="mt-1 text-[11px] text-muted">⏱ schedule: {agent.schedule_cron}</p>
           )}
         </div>
         {agent.type === "scrum" ? (
           <button
             onClick={scan}
             disabled={scanning}
-            className="shrink-0 rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-[#0a0a0c] disabled:opacity-50"
+            className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
           >
             {scanning ? "Checking…" : "Check for new transcripts"}
           </button>
@@ -219,7 +219,7 @@ export default function AgentDetailPage() {
           <button
             onClick={start}
             disabled={isRunning}
-            className="shrink-0 rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-[#0a0a0c] disabled:opacity-50"
+            className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
           >
             {isRunning ? "Running…" : "Run now"}
           </button>
@@ -231,19 +231,19 @@ export default function AgentDetailPage() {
       {/* Live run panel */}
       <div className="mt-6">
         <div className="mb-2 flex items-center gap-2">
-          <h2 className="text-sm font-medium text-neutral-200">
+          <h2 className="text-sm font-medium text-foreground">
             {run ? (run.status === "running" ? "Live run" : `Run #${run.id}`) : "Run"}
           </h2>
           {run && <StatusBadge status={run.status} />}
           {run?.status === "running" && (
-            <span className="animate-pulse text-[11px] text-amber-300/80">working…</span>
+            <span className="animate-pulse text-[11px] text-warning">working…</span>
           )}
         </div>
 
         {/* Friendly "what's happening now" banner */}
         {run && run.status === "running" && currentPhase(run.log || "") && (
-          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[13px] text-amber-200">
-            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-400" />
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-accent-line bg-accent-soft px-3 py-2 text-[13px] text-accent">
+            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />
             {currentPhase(run.log || "")}…
           </div>
         )}
@@ -303,8 +303,8 @@ export default function AgentDetailPage() {
         )}
 
         {run?.result && (
-          <div className="mt-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-            <h3 className="mb-2 text-[12px] font-medium text-neutral-300">Result</h3>
+          <div className="mt-4 rounded-xl border border-line bg-surface p-4">
+            <h3 className="mb-2 text-[12px] font-medium text-ink">Result</h3>
             <ResultView res={run.result} jira_ref={run.jira_ref} pr_ref={run.pr_ref} />
           </div>
         )}
@@ -313,7 +313,7 @@ export default function AgentDetailPage() {
       {/* History */}
       {runs.length > 0 && (
         <div className="mt-8">
-          <h2 className="mb-2 text-sm font-medium text-neutral-200">History</h2>
+          <h2 className="mb-2 text-sm font-medium text-foreground">History</h2>
           <div className="space-y-1.5">
             {runs.map((r) => (
               <button
@@ -321,27 +321,27 @@ export default function AgentDetailPage() {
                 onClick={() => setActiveRunId(r.id)}
                 className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] ${
                   r.id === activeRunId
-                    ? "border-amber-400/30 bg-amber-400/[0.06]"
-                    : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]"
+                    ? "border-accent-line bg-accent-soft"
+                    : "border-line bg-surface hover:bg-hover"
                 }`}
               >
-                <span className="text-neutral-500">#{r.id}</span>
+                <span className="text-muted">#{r.id}</span>
                 <StatusBadge status={r.status} />
-                {r.trigger && <span className="text-neutral-600">{r.trigger}</span>}
-                <span className="ml-auto text-neutral-500">
+                {r.trigger && <span className="text-muted">{r.trigger}</span>}
+                <span className="ml-auto text-muted">
                   {r.jira_ref ? `→ ${r.jira_ref}` : r.pr_ref ? `→ PR #${r.pr_ref}` : ""}
                 </span>
-                <span className="text-neutral-600">{r.finished_at || r.started_at || ""}</span>
+                <span className="text-muted">{r.finished_at || r.started_at || ""}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <div className="mt-10 border-t border-white/[0.06] pt-4">
+      <div className="mt-10 border-t border-line pt-4">
         <button
           onClick={deleteAgent}
-          className="rounded-lg border border-red-500/25 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10"
+          className="rounded-lg border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12"
         >
           Delete agent
         </button>
@@ -352,7 +352,7 @@ export default function AgentDetailPage() {
 
 function Placeholder({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-white/[0.06] bg-black/30 p-6 text-center text-[13px] text-neutral-400">
+    <div className="rounded-lg border border-line bg-inset p-6 text-center text-[13px] text-ink">
       {children}
     </div>
   );
@@ -373,7 +373,7 @@ function LogToggle({
     <>
       <button
         onClick={onToggle}
-        className="mt-3 text-[11px] text-neutral-500 hover:text-neutral-300"
+        className="mt-3 text-[11px] text-muted hover:text-ink"
       >
         {show ? "Hide" : "Show"} technical log
       </button>

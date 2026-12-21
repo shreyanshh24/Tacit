@@ -57,33 +57,33 @@ export default function SourceReview({
   }
 
   return (
-    <details className="rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2">
-      <summary className="cursor-pointer rounded text-sm font-medium text-amber-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
+    <details className="rounded-lg border border-warning/35 bg-warning/12 px-3 py-2">
+      <summary className="cursor-pointer rounded text-sm font-medium text-warning focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
         {current?.reviewedAt ? "Sources reviewed" : `Review ${flags.length} ${flags.length === 1 ? "source" : "sources"}`}
       </summary>
-      <p className="mt-2 text-xs leading-relaxed text-neutral-300">
+      <p className="mt-2 text-xs leading-relaxed text-ink">
         {record === "answer"
           ? "These flags come from saved source information. That doesn’t tell us which sources the answer used."
           : "These flags describe this decision’s saved sources. Review the sources before drawing conclusions about the decision."}
       </p>
-      <ul className="mt-2 divide-y divide-amber-400/15">
+      <ul className="mt-2 divide-y divide-warning/35">
         {flags.map(({ sourceId, status, documentIds }) => (
           <li key={JSON.stringify([sourceId, status, documentIds])} className="py-2 text-xs leading-relaxed">
-            <div className="font-medium text-amber-100">{descriptions[status].label}</div>
-            {sourceId && <div className="break-all font-mono text-neutral-300">{sourceId}</div>}
+            <div className="font-medium text-warning">{descriptions[status].label}</div>
+            {sourceId && <div className="break-all font-mono text-ink">{sourceId}</div>}
             {documentIds.length > 0 && (
-              <div className="text-neutral-400">
+              <div className="text-ink">
                 {documentIds.length === 1 ? "Document" : "Documents"} {documentIds.map((id) => `#${id}`).join(", ")}
               </div>
             )}
-            <p className="text-neutral-400">{descriptions[status].detail}</p>
+            <p className="text-ink">{descriptions[status].detail}</p>
           </li>
         ))}
       </ul>
       {current && (
-        <div className="mt-2 border-t border-amber-400/15 pt-2">
+        <div className="mt-2 border-t border-warning/35 pt-2">
           {current.reviewedAt ? (
-            <p className="text-xs text-neutral-300" role="status">
+            <p className="text-xs text-ink" role="status">
               {current.reviewedBy ? `Reviewed by ${current.reviewedBy}` : "Reviewed"}
               {" · "}
               <time dateTime={current.reviewedAt}>
@@ -95,12 +95,12 @@ export default function SourceReview({
               type="button"
               onClick={markReviewed}
               disabled={saving}
-              className="rounded-md border border-amber-400/30 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-400/15 focus-visible:outline-2 focus-visible:outline-amber-300 disabled:opacity-50"
+              className="rounded-md border border-warning/35 px-2.5 py-1 text-xs font-medium text-warning hover:bg-warning/12 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
             >
               {saving ? "Saving…" : "Mark reviewed"}
             </button>
           )}
-          {error && <p className="mt-1 text-xs text-red-300" role="alert">{error}</p>}
+          {error && <p className="mt-1 text-xs text-danger" role="alert">{error}</p>}
         </div>
       )}
     </details>

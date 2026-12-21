@@ -64,25 +64,24 @@ function ProjectReviewList({ projectId, projectName }: { projectId: number; proj
   }
 
   return (
-    <section className="mx-auto max-w-3xl px-4 py-12 sm:px-8 sm:py-20">
+    <section className="mx-auto max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
       <header className="mb-8">
-        <p className="text-sm font-medium text-amber-300">{projectName}</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Needs Review</h1>
-        <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-          Find flagged decisions and chat answers, and see which ones have been reviewed.
+        <h1 className="archive-heading">Needs Review</h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted">
+          Review flagged decisions and chat answers in {projectName}.
         </p>
       </header>
 
       {undoFeedback && (
         <p role={undoFeedback.failed ? "alert" : "status"}
-          className={`mb-4 text-sm ${undoFeedback.failed ? "text-red-300" : "text-neutral-300"}`}>
+          className={`mb-4 text-sm ${undoFeedback.failed ? "text-danger" : "text-ink"}`}>
           {undoFeedback.text}
         </p>
       )}
       {error ? (
-        <p role="alert" className="rounded-lg border border-red-400/20 px-4 py-3 text-sm text-red-300">{error}</p>
+        <p role="alert" className="rounded-lg border border-danger/35 px-4 py-3 text-sm text-danger">{error}</p>
       ) : lists === null ? (
-        <p role="status" className="text-sm text-neutral-400">Loading records…</p>
+        <p role="status" className="text-sm text-ink">Loading records…</p>
       ) : (
         <ReviewQueue
           activeTab={activeTab}

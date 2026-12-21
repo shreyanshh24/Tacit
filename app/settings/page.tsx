@@ -90,24 +90,13 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-8 py-20">
+    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
       <header className="mb-9">
-        <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1">
-          <span className="tacit-dot h-1.5 w-1.5 rounded-full bg-amber-400" />
-          <span className="text-[11px] font-medium uppercase tracking-widest text-amber-300/90">
-            Settings
-          </span>
-        </div>
-        <h1 className="text-[2.6rem] font-semibold leading-[1.05] tracking-tight text-white">
-          Team &amp;{" "}
-          <span className="bg-gradient-to-r from-amber-200 to-amber-400 bg-clip-text text-transparent">
-            members.
-          </span>
-        </h1>
-        <p className="mt-3 text-[15px] text-neutral-400">
+        <h1 className="archive-heading">Team &amp; members</h1>
+        <p className="mt-3 text-[15px] text-ink">
           {team?.name} · you are{" "}
-          <span className="text-neutral-200">{member?.name}</span>{" "}
-          <span className="rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-neutral-400">
+          <span className="text-foreground">{member?.name}</span>{" "}
+          <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-ink">
             {member?.role ?? "Member"}
           </span>
         </p>
@@ -115,7 +104,7 @@ export default function SettingsPage() {
 
       {/* Members */}
       <section className="mb-10">
-        <p className="mb-3 text-[11px] font-medium uppercase tracking-widest text-neutral-600">
+        <p className="mb-3 text-[11px] font-medium uppercase tracking-widest text-muted">
           Members ({members.length})
         </p>
         <div className="space-y-2">
@@ -125,24 +114,24 @@ export default function SettingsPage() {
             return (
               <div
                 key={m.id}
-                className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3"
+                className="flex items-center justify-between rounded-xl border border-line bg-surface px-4 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-bold text-neutral-300">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-[11px] font-bold text-ink">
                     {m.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-neutral-100">
-                      {m.name} {self && <span className="text-[11px] text-neutral-500">(you)</span>}
+                    <p className="text-sm font-medium text-foreground">
+                      {m.name} {self && <span className="text-[11px] text-muted">(you)</span>}
                     </p>
-                    <p className="text-[11px] text-neutral-500">{m.role ?? "Member"}</p>
+                    <p className="text-[11px] text-muted">{m.role ?? "Member"}</p>
                   </div>
                 </div>
                 {canDelete && (
                   <button
                     onClick={() => deleteMember(m)}
                     disabled={busy === `m${m.id}`}
-                    className="rounded-lg border border-red-500/20 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+                    className="rounded-lg border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12 disabled:opacity-50"
                   >
                     {self ? "Leave" : "Remove"}
                   </button>
@@ -154,9 +143,9 @@ export default function SettingsPage() {
       </section>
 
       {/* Knowledge sources */}
-      <section className="mb-10 rounded-xl border border-white/[0.07] bg-white/[0.02] p-5">
-        <p className="mb-1 text-sm font-semibold text-neutral-100">Knowledge sources</p>
-        <p className="mb-4 text-[13px] text-neutral-500">
+      <section className="mb-10 rounded-xl border border-line bg-surface p-5">
+        <p className="mb-1 text-sm font-semibold text-foreground">Knowledge sources</p>
+        <p className="mb-4 text-[13px] text-muted">
           Import documents and transcripts from this project&apos;s configured sources.
           The project owner can run a sync.
         </p>
@@ -164,48 +153,48 @@ export default function SettingsPage() {
           <button
             onClick={syncSources}
             disabled={!isOwner || busy === "sync"}
-            className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-[#0a0a0c] disabled:opacity-50"
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
           >
             {busy === "sync" ? "Syncing…" : "Sync sources"}
           </button>
-          {syncMsg && <span className="text-[12px] text-neutral-400">{syncMsg}</span>}
+          {syncMsg && <span className="text-[12px] text-ink">{syncMsg}</span>}
         </div>
       </section>
 
       {/* Danger zone */}
-      <section className="rounded-xl border border-red-500/20 bg-red-500/[0.03] p-5">
-        <p className="mb-1 text-sm font-semibold text-red-300">Danger zone</p>
-        <p className="mb-4 text-[13px] text-neutral-500">These actions are permanent.</p>
+      <section className="rounded-xl border border-danger/35 bg-danger/12 p-5">
+        <p className="mb-1 text-sm font-semibold text-danger">Danger zone</p>
+        <p className="mb-4 text-[13px] text-muted">These actions are permanent.</p>
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-neutral-200">Delete this project</p>
-              <p className="text-[12px] text-neutral-500">
+              <p className="text-sm text-foreground">Delete this project</p>
+              <p className="text-[12px] text-muted">
                 {project?.name} — removes its memory and decisions.
               </p>
             </div>
             <button
               onClick={deleteProject}
               disabled={(!isOwner && !isAdmin) || busy === "project"}
-              className="rounded-lg border border-red-500/25 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+              className="rounded-lg border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12 disabled:opacity-40"
               title={!isOwner && !isAdmin ? "Owner or Admin only" : ""}
             >
               {busy === "project" ? "Deleting…" : "Delete project"}
             </button>
           </div>
 
-          <div className="flex items-center justify-between border-t border-white/[0.06] pt-3">
+          <div className="flex items-center justify-between border-t border-line pt-3">
             <div>
-              <p className="text-sm text-neutral-200">Delete team</p>
-              <p className="text-[12px] text-neutral-500">
+              <p className="text-sm text-foreground">Delete team</p>
+              <p className="text-[12px] text-muted">
                 Removes {team?.name}, all members, projects and memory.
               </p>
             </div>
             <button
               onClick={deleteTeam}
               disabled={!isAdmin || busy === "team"}
-              className="rounded-lg border border-red-500/25 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+              className="rounded-lg border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12 disabled:opacity-40"
               title={!isAdmin ? "Admin only" : ""}
             >
               {busy === "team" ? "Deleting…" : "Delete team"}
