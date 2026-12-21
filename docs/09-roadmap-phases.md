@@ -27,6 +27,12 @@ or project access. [Hosted deployment security](./10-security.md) is a separate 
 3. Design an approval flow for proposed findings before writing them to shared
    memory. Record provenance from the run, source, project, and reviewer.
 
+The first preview is available on the Daily Scrum agent page. It accepts a
+single Jira issue key and returns up to eight recent decisions that explicitly
+reference that key. Results link to the decision log. Decisions with a source
+review flag or an unavailable exact citation are excluded. This preview is an
+evaluation surface for project memory and runs without a model call.
+
 ## Later milestones
 
 Measure retrieval and citation quality before changing the retrieval stack.

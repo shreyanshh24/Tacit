@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import AgentMemoryPreview from "@/components/AgentMemoryPreview";
 import {
   AgentType,
   TYPE_LABEL,
@@ -224,6 +225,8 @@ export default function AgentDetailPage() {
           </button>
         )}
       </div>
+
+      {agent.type === "scrum" && <AgentMemoryPreview key={agent.id} agentId={agent.id} />}
 
       {/* Live run panel */}
       <div className="mt-6">

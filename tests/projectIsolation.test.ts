@@ -869,3 +869,35 @@ test("re-confirming an already removed Jira ticket records a date for a saved Ch
   assert.ok(messages[0].sources[0].source_deleted_at);
   assert.equal(messages[0].sources[0].content, "Archived only in Chat");
 });
+
+test("Daily Scrum memory preview returns only eligible decisions for an exact ticket in the active project", async () => {
+  db.exec(`
+    INSERT INTO documents (id,project_id,source,source_id,content,quarantined_at) VALUES
+      (990,100,'jira','SHARED-1','Quarantined source','2026-12-19'),
+      (991,100,'docs','docs/legacy.md','Needs a source review',NULL);
+    INSERT INTO decisions (id,project_id,title,decision,source_ids,source_document_id,ts) VALUES
+      (91,100,'Matching decision','Keep retry bounded.','["SHARED-1"]',NULL,'2026-12-20'),
+      (92,100,'Prefix only','Different ticket.','["SHARED-10"]',NULL,'2026-12-21'),
+      (93,200,'Foreign decision','Private text.','["SHARED-1"]',NULL,'2026-12-21'),
+      (94,100,'Quarantined decision','Hidden text.','["SHARED-1"]',990,'2026-12-21'),
+      (95,100,'Flagged decision','Unreviewed legacy context.','["SHARED-1","docs/legacy.md"]',NULL,'2026-12-21'),
+      (96,100,'Malformed sources','Do not break the search.','[',NULL,'2026-12-21');
+    UPDATE agents SET type = 'tester' WHERE id = 4;
+  `);
+  const { GET } = await import("../app/api/agents/[id]/memory/route");
+  const req = (ticket: string) => new Request(`http://localhost?${new URLSearchParams({ ticket })}`);
+  const countChanges = () => db.prepare("SELECT total_changes()").pluck().get();
+  const before = countChanges();
+  const allowed = await GET(req(" shared-1 "), params(1));
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("Cache-Control"), "no-store");
+  const result = await allowed.json();
+  assert.equal(result.ticket, "SHARED-1");
+  assert.deepEqual(result.decisions.map((item: { id: number; href: string; decision: string }) =>
+    [item.id, item.href, item.decision]), [[91,"/decisions?decision=91","Keep retry bounded."]]);
+  assert.equal((await GET(req("SHARED"), params(1))).status, 400);
+  assert.equal((await GET(req("SHARED-1"), params(2))).status, 404);
+  assert.equal((await GET(req("SHARED-1"), params(3))).status, 404);
+  assert.equal((await GET(req("SHARED-1"), params(4))).status, 404);
+  assert.equal(countChanges(), before);
+});
