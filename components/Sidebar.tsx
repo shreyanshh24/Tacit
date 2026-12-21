@@ -6,6 +6,7 @@ import { useSession } from "./SessionProvider";
 
 const NAV = [
   { href: "/", label: "Chat", desc: "Ask, analyze, capture — one place", icon: ChatIcon },
+  { href: "/needs-review", label: "Needs Review", desc: "Flagged decisions and chat answers", icon: ReviewIcon },
   { href: "/agents", label: "Agents", desc: "Autonomous agents for this project", icon: AgentsIcon },
 ];
 
@@ -36,6 +37,7 @@ export default function Sidebar() {
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={`group relative rounded-xl px-3 py-2.5 transition-all duration-200 ${
                 active
                   ? "bg-gradient-to-r from-amber-400/[0.12] to-transparent text-amber-200"
@@ -76,6 +78,10 @@ export default function Sidebar() {
       </div>
     </aside>
   );
+}
+
+function ReviewIcon({ className = "" }: { className?: string }) {
+  return <span aria-hidden="true" className={`inline-block w-4 text-center text-sm ${className}`}>✓</span>;
 }
 
 function ChatIcon({ className = "" }: { className?: string }) {

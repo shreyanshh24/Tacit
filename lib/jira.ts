@@ -252,3 +252,23 @@ export async function fetchJiraIssues(
   const issues = Array.isArray(data.issues) ? data.issues : [];
   return issues.map((i: unknown) => mapIssue(i, c.baseUrl));
 }
+
+/** A 404 supports an owner's deletion confirmation but can also mean missing access. */
+export async function checkJiraIssueVisibility(
+  issueKey: string,
+  conn: ConnInput,
+): Promise<"visible" | "not-found" | "unverified"> {
+  const c = resolveConn(conn);
+  assertConn(c);
+  try {
+    const res = await fetch(`${c.baseUrl}/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=summary`, {
+      headers: { Authorization: authHeader(c), Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) return "visible";
+    return res.status === 404 ? "not-found" : "unverified";
+  } catch {
+    return "unverified";
+  }
+}

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { startAgentRun } from "@/lib/agents/runner";
+import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,9 @@ export async function POST(
 ) {
   const { id } = await params;
   try {
-    const runId = startAgentRun(Number(id), "manual");
+    const agent = await getProjectAgent(id);
+    if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const runId = startAgentRun(agent.id, "manual");
     return NextResponse.json({ runId });
   } catch (e) {
     return NextResponse.json(

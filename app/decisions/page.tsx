@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import SourceReview from "@/components/SourceReview";
+import DecisionSources from "@/components/DecisionSources";
+import type { HistoryFlag } from "@/lib/sourceAudit";
+import type { SourceReviewState } from "@/lib/sourceReviewAcknowledgments";
+import { reviewTargetId } from "@/lib/reviewLinks";
 
 interface Alternative {
   option?: string;
@@ -20,6 +25,8 @@ interface Decision {
   alternatives: Alternative[];
   people: Person[];
   source_ids: string[];
+  sourceReview?: HistoryFlag[];
+  sourceReviewState?: SourceReviewState | null;
 }
 
 const outcomeStyle: Record<string, string> = {
@@ -34,6 +41,7 @@ export default function DecisionsPage() {
   const [decisions, setDecisions] = useState<Decision[] | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [extractionSummary, setExtractionSummary] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -51,15 +59,31 @@ export default function DecisionsPage() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!decisions?.length) return;
+    const anchor = reviewTargetId(window.location.search, window.location.hash, "decision");
+    if (anchor) {
+      const target = document.getElementById(anchor);
+      target?.scrollIntoView({ block: "start" });
+      target?.focus({ preventScroll: true });
+    }
+  }, [decisions]);
+
   async function extract() {
     if (extracting) return;
     setExtracting(true);
     setError(null);
+    setExtractionSummary(null);
     try {
       const res = await fetch("/api/decisions", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Extraction failed");
       await load();
+      const added = data.decisions === 0 ? "No new decisions." :
+        `Added ${data.decisions} ${data.decisions === 1 ? "decision" : "decisions"}.`;
+      setExtractionSummary(data.failed
+        ? `${added} Could not process ${data.failed} ${data.failed === 1 ? "source" : "sources"}. Run extraction again to retry.`
+        : added);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -97,9 +121,11 @@ export default function DecisionsPage() {
           {extracting ? "Extracting decisions…" : "↻ Re-extract from memory"}
         </button>
         <span className="text-[11px] text-neutral-600">
-          Run after importing Jira or capturing docs to refresh this log.
+          Find decisions in new or updated sources. Existing decisions stay in the log.
         </span>
       </div>
+
+      {extractionSummary && <p role="status" className="mb-4 text-sm text-neutral-300">{extractionSummary}</p>}
 
       {error && (
         <p className="mb-4 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3 py-2 text-[13px] text-red-300">
@@ -118,7 +144,12 @@ export default function DecisionsPage() {
         {decisions?.map((d) => {
           const oc = (d.outcome ?? "unknown").toLowerCase();
           return (
-            <div key={d.id} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-5">
+            <div
+              key={d.id}
+              id={`decision-${d.id}`}
+              tabIndex={-1}
+              className="scroll-mt-20 rounded-xl border border-white/[0.07] bg-white/[0.02] p-5 focus:border-amber-400/40"
+            >
               <div className="flex items-start justify-between gap-3">
                 <h3 className="text-sm font-semibold text-white">{d.title ?? "Untitled decision"}</h3>
                 <span
@@ -163,16 +194,20 @@ export default function DecisionsPage() {
                     {p.role_in_decision ? ` · ${p.role_in_decision}` : ""}
                   </span>
                 ))}
-                {d.source_ids.map((s) => (
-                  <span
-                    key={s}
-                    className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                  >
-                    {String(s)}
-                  </span>
-                ))}
+                <DecisionSources decisionId={d.id} sourceIds={d.source_ids} />
                 {d.ts && <span className="text-[11px] text-neutral-600">{d.ts}</span>}
               </div>
+              {!!d.sourceReview?.length && (
+                <div className="mt-3">
+                  <SourceReview
+                    key={d.sourceReviewState?.version}
+                    flags={d.sourceReview}
+                    record="decision"
+                    recordId={d.id}
+                    state={d.sourceReviewState}
+                  />
+                </div>
+              )}
             </div>
           );
         })}

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, AgentRunRow } from "@/lib/db";
+import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,11 +10,13 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string; runId: string }> }
 ) {
-  const { runId } = await params;
+  const { id, runId } = await params;
+  const agent = await getProjectAgent(id);
+  if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const db = getDb();
   const run = db
-    .prepare("SELECT * FROM agent_runs WHERE id = ?")
-    .get(Number(runId)) as AgentRunRow | undefined;
+    .prepare("SELECT * FROM agent_runs WHERE id = ? AND agent_id = ?")
+    .get(Number(runId), agent.id) as AgentRunRow | undefined;
   if (!run) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   return NextResponse.json({

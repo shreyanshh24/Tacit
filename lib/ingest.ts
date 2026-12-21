@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { getDb } from "./db";
+import { createHash } from "node:crypto";
+import { getDb, type DocumentRow } from "./db";
 import { embed } from "./embeddings";
 import { generateJSON } from "./gemini";
 import { extractionPrompt } from "./prompts";
@@ -60,92 +61,112 @@ export async function runIngest(): Promise<{
   };
 }
 
-/**
- * Run the extraction prompt over every document, storing found decisions.
- * Idempotent: clears the decisions table first.
- */
-export async function runExtract(): Promise<{ decisions: number }> {
-  const db = getDb();
-  db.exec("DELETE FROM decisions;");
-
-  const docs = db
-    .prepare("SELECT * FROM documents")
-    .all() as { source_id: string; ts: string; content: string }[];
-
-  const insertDecision = db.prepare(
-    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids)
-     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids)`
-  );
-
-  let count = 0;
-  for (const doc of docs) {
-    try {
-      const result = await generateJSON(extractionPrompt(doc.content));
-      if (result && result.has_decision) {
-        insertDecision.run({
-          title: result.title ?? null,
-          decision: result.decision ?? null,
-          reasoning: result.reasoning ?? null,
-          alternatives: JSON.stringify(result.alternatives ?? []),
-          people: JSON.stringify(result.people ?? []),
-          outcome: result.outcome ?? "unknown",
-          ts: doc.ts ?? null,
-          source_ids: JSON.stringify([doc.source_id]),
-        });
-        count++;
-      }
-    } catch (e) {
-      console.error(`Extraction failed for ${doc.source_id}:`, e);
-    }
-  }
-
-  return { decisions: count };
+function textField(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** Run extraction over one project's documents, tagging decisions with it. */
+function parseExtractedDecision(value: unknown) {
+  if (!value || typeof value !== "object") throw new Error("Invalid decision extraction response.");
+  const result = value as Record<string, unknown>;
+  if (result.has_decision === false) return null;
+  const decision = textField(result.decision);
+  if (result.has_decision !== true || !decision) throw new Error("Decision extraction returned no decision text.");
+  return {
+    title: textField(result.title),
+    decision,
+    reasoning: textField(result.reasoning),
+    alternatives: JSON.stringify(Array.isArray(result.alternatives) ? result.alternatives : []),
+    people: JSON.stringify(Array.isArray(result.people) ? result.people : []),
+    outcome: textField(result.outcome) ?? "unknown",
+  };
+}
+
+function normalizedDecision(value: string) {
+  return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+type ExtractionDocument = Pick<DocumentRow, "id" | "source" | "source_id" | "ts" | "content">;
+
+/** Add discoveries and leave existing decision rows and their reviews intact. */
 export async function runExtractForProject(
   projectId: number
-): Promise<{ decisions: number }> {
+): Promise<{ decisions: number; failed: number; skipped: number }> {
   const db = getDb();
-  db.prepare("DELETE FROM decisions WHERE project_id = ?").run(projectId);
-
   const docs = db
-    .prepare("SELECT source_id, ts, content FROM documents WHERE project_id = ?")
-    .all(projectId) as { source_id: string; ts: string; content: string }[];
+    .prepare(`SELECT id, source, source_id, ts, content FROM documents
+      WHERE project_id = ? AND quarantined_at IS NULL AND superseded_at IS NULL ORDER BY id`)
+    .all(projectId) as ExtractionDocument[];
+  const processed = db.prepare(`SELECT 1 FROM decision_extraction_sources
+    WHERE project_id = ? AND source_key = ? AND content_hash = ?`);
+  const remember = db.prepare(`INSERT INTO decision_extraction_sources
+    (project_id, source_key, content_hash) VALUES (?, ?, ?)`);
+  const eligibleDocument = db.prepare(`SELECT 1 FROM documents
+    WHERE id = ? AND project_id = ? AND source = ? AND source_id IS ? AND content = ?
+      AND quarantined_at IS NULL AND superseded_at IS NULL AND EXISTS (SELECT 1 FROM projects WHERE id = ?)`);
+  const existingDecisions = db.prepare(`
+    SELECT d.decision FROM decisions d WHERE d.project_id = ? AND d.decision IS NOT NULL AND (
+      d.source_document_id = ? OR EXISTS (
+        SELECT 1 FROM json_each(CASE WHEN json_valid(d.source_ids) THEN d.source_ids ELSE '[]' END) ref
+        WHERE ref.type = 'text' AND ref.value = ?
+      )
+    )
+  `);
 
   const insertDecision = db.prepare(
-    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids, project_id)
-     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids, @project_id)`
+    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids, project_id, source_document_id)
+     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids, @project_id, @source_document_id)`
   );
 
-  let count = 0;
-  for (const doc of docs) {
-    try {
-      const result = await generateJSON(extractionPrompt(doc.content));
-      if (result && result.has_decision) {
+  const save = db.transaction((
+    doc: ExtractionDocument, sourceRef: string, sourceKey: string, hash: string,
+    extracted: ReturnType<typeof parseExtractedDecision>,
+  ) => {
+    // Recheck after the model returns. Another run or source sync may have finished meanwhile.
+    if (processed.get(projectId, sourceKey, hash) ||
+        !eligibleDocument.get(doc.id, projectId, doc.source, doc.source_id, doc.content, projectId)) return "skipped";
+
+    let added = false;
+    if (extracted) {
+      const normalized = normalizedDecision(extracted.decision);
+      const existing = existingDecisions.all(projectId, doc.id, sourceRef) as { decision: string }[];
+      if (!existing.some((row) => normalizedDecision(row.decision) === normalized)) {
         insertDecision.run({
-          title: result.title ?? null,
-          decision: result.decision ?? null,
-          reasoning: result.reasoning ?? null,
-          alternatives: JSON.stringify(result.alternatives ?? []),
-          people: JSON.stringify(result.people ?? []),
-          outcome: result.outcome ?? "unknown",
-          ts: doc.ts ?? null,
-          source_ids: JSON.stringify([doc.source_id]),
+          ...extracted,
+          ts: doc.ts,
+          source_ids: JSON.stringify([sourceRef]),
           project_id: projectId,
+          source_document_id: doc.id,
         });
-        count++;
+        added = true;
       }
+    }
+    remember.run(projectId, sourceKey, hash);
+    return added ? "decisions" : "skipped";
+  });
+
+  const counts = { decisions: 0, failed: 0, skipped: 0 };
+  for (const doc of docs) {
+    const sourceId = doc.source_id?.trim() ? doc.source_id : null;
+    const sourceRef = sourceId ?? String(doc.id);
+    const sourceKey = JSON.stringify([doc.source, sourceId, sourceId === null ? doc.id : null]);
+    const hash = createHash("sha256").update(doc.content).digest("hex");
+    try {
+      if (processed.get(projectId, sourceKey, hash)) {
+        counts.skipped++;
+        continue;
+      }
+      const extracted = parseExtractedDecision(await generateJSON(extractionPrompt(doc.content)));
+      counts[save.immediate(doc, sourceRef, sourceKey, hash, extracted)]++;
     } catch (e) {
-      console.error(`Extraction failed for ${doc.source_id}:`, e);
+      counts.failed++;
+      console.error(`Decision extraction failed for project ${projectId}, document ${doc.id}:`, e);
     }
   }
-  return { decisions: count };
+  return counts;
 }
 
 /**
- * Load the NimbusPay sample dataset into a specific project (its own isolated
- * memory), replacing any prior sample data for that project.
+ * Load the NimbusPay sample documents and add newly discovered decisions.
  */
 export async function loadSampleIntoProject(
   projectId: number
@@ -154,7 +175,6 @@ export async function loadSampleIntoProject(
   const seed = loadSeed();
 
   db.prepare("DELETE FROM documents WHERE project_id = ?").run(projectId);
-  db.prepare("DELETE FROM decisions WHERE project_id = ?").run(projectId);
 
   const insertDoc = db.prepare(
     `INSERT INTO documents (source, source_id, author, ts, title, content, embedding, project_id)

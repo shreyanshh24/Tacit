@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb, ProjectRow } from "@/lib/db";
 import { getSession } from "@/lib/session";
+import { PROJECT_SUMMARY_COLUMNS } from "@/lib/projectSummary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export async function GET() {
   if (!session.teamId) return NextResponse.json({ projects: [] });
   const db = getDb();
   const projects = db
-    .prepare("SELECT * FROM projects WHERE team_id = ? ORDER BY created_at ASC")
+    .prepare(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM projects WHERE team_id = ? ORDER BY created_at ASC`)
     .all(session.teamId) as ProjectRow[];
   return NextResponse.json({ projects });
 }
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
     )
     .run(session.teamId, name.trim(), session.memberId);
   const project = db
-    .prepare("SELECT * FROM projects WHERE id = ?")
+    .prepare(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM projects WHERE id = ?`)
     .get(Number(res.lastInsertRowid)) as ProjectRow;
   return NextResponse.json({ project });
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, AgentRunRow } from "@/lib/db";
+import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,10 +11,12 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  const agent = await getProjectAgent(id);
+  if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const db = getDb();
   const rows = db
     .prepare("SELECT * FROM agent_runs WHERE agent_id = ? ORDER BY id DESC LIMIT 20")
-    .all(Number(id)) as AgentRunRow[];
+    .all(agent.id) as AgentRunRow[];
   const runs = rows.map((r) => ({
     id: r.id,
     status: r.status,

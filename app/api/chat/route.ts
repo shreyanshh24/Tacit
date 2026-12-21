@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { friendlyError } from "@/lib/llm";
 import { startChatTurn } from "@/lib/chatRunner";
+import { getDb } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,8 +21,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Empty message" }, { status: 400 });
     }
     const session = await getSession();
+    if (session.projectId === null) {
+      return NextResponse.json({ error: "No active project." }, { status: 400 });
+    }
+    const conversationId = body?.conversationId ?? null;
+    if (conversationId !== null && (!Number.isSafeInteger(conversationId) ||
+        !getDb().prepare("SELECT 1 FROM chat_conversations WHERE id = ? AND project_id = ?")
+          .get(conversationId, session.projectId))) {
+      return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+    }
     const started = await startChatTurn({
-      conversationId: body?.conversationId ?? null,
+      conversationId,
       message,
       forcedMode: body?.mode,
       title: body?.title,

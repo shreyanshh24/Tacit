@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useSession } from "./SessionProvider";
 
 interface ConnStatus {
@@ -27,6 +27,8 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
   // import
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deletedKeys, setDeletedKeys] = useState("");
+  const deletionHelpId = useId();
 
   const loadStatus = useCallback(async () => {
     const res = await fetch("/api/projects/jira-connect");
@@ -77,14 +79,19 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
       const res = await fetch("/api/ingest-jira", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectKey: key }),
+        body: JSON.stringify({
+          projectKey: key,
+          confirmedDeletedIssueKeys: deletedKeys.split(/[\s,]+/).filter(Boolean),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Failed (${res.status})`);
       setImportMsg({
         ok: true,
-        text: `Imported ${data.documentsInserted} issue(s) from ${data.projectKey}. Ask Memory about them.`,
+        text: `Imported ${data.documentsInserted} issue(s) from ${data.projectKey}.` +
+          (data.documentsRetired ? ` Removed ${data.documentsRetired} confirmed deleted issue(s) from search.` : ""),
       });
+      setDeletedKeys("");
       refresh();
     } catch (e) {
       setImportMsg({ ok: false, text: String((e as Error).message ?? e) });
@@ -178,6 +185,22 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
                 <p className="mb-2 text-[12px] font-medium uppercase tracking-widest text-neutral-600">
                   Import issues into memory
                 </p>
+                <details className="mb-3 text-xs text-neutral-400">
+                  <summary className="cursor-pointer text-neutral-300">Confirm deleted Jira tickets</summary>
+                  <label className="mt-2 block text-neutral-300">
+                    Deleted issue keys
+                    <textarea
+                      value={deletedKeys}
+                      onChange={(event) => setDeletedKeys(event.target.value)}
+                      aria-describedby={deletionHelpId}
+                      rows={2}
+                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-neutral-100"
+                    />
+                  </label>
+                  <p id={deletionHelpId} className="mt-1">
+                    Enter keys you&apos;ve verified were deleted in Jira, separated by spaces or commas. The next import removes them from search and keeps copies cited by decisions.
+                  </p>
+                </details>
                 <div className="flex items-center gap-3">
                   <button
                     onClick={runImport}

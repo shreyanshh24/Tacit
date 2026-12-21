@@ -48,6 +48,9 @@ LLM_PROVIDER=claude
 # Agents: the target code repo (owner/name), read via the authed `gh` CLI.
 CRM360_REPO=Your-Org/CRM360
 
+# Optional repository assignments for source sync. Use actual Tacit project IDs.
+TACIT_SOURCE_REPOSITORIES='{"1":"your-org/project-a","2":"your-org/project-b"}'
+
 # Where the Daily Scrum agent watches for transcripts (default shown).
 TRANSCRIPTS_DIR=./data/transcripts
 
@@ -67,17 +70,122 @@ JIRA_API_TOKEN=ATATT...
    (e.g. **CRM360**).
 2. **Connect Jira** (Chat empty state or `/jira`) and **import issues** so the
    board is in memory.
-3. **Sync knowledge sources**: go to **Settings → Sync sources**. This ingests
-   the Google Drive docs under `data/crm360/**`, local transcripts, and the repo
-   `docs/` (main branch) into searchable memory, then re-extracts decisions.
-   > The Drive docs are shipped as local markdown under `data/crm360/`. To refresh
-   > them from Drive, re-download into that folder and click Sync again.
+3. **Sync knowledge sources** using **Settings → Sync sources** as the project owner.
+   Put local documents in `data/projects/<project-id>/docs/` and meeting transcripts in
+   `data/projects/<project-id>/transcripts/`. To import the bundled CRM360 snapshot,
+   copy only the relevant files from `data/crm360/` into those project folders.
+   The server can also assign a GitHub repository to that project using
+   `TACIT_SOURCE_REPOSITORIES`. Tacit reads Markdown under `docs/` on its `main` branch.
+   Sync updates searchable documents and preserves existing decisions. Decision
+   extraction is a separate action in the Decisions view.
+   Existing imports stay in memory. If you previously used the shared sync,
+   review those records before using the project with real data.
 4. **Chat**: click **💡 Prompt ideas** for categorized examples, or just ask.
    Chat auto-routes to memory / foresight / assumptions / decisions / capture.
 5. **Agents** (`/agents`): create a Ticket Tester (branch + ticket), a PR
    Security Review (branch to watch), or a Daily Scrum (transcripts folder).
 
+## Audit older shared imports
+
+Run `npm run source-audit` from the project checkout. The command opens the
+local database read-only and reports candidate document IDs, recorded project
+IDs, source paths, and counts of exact copies in other projects. It leaves out
+document text. An old path or an identical copy can be legitimate in both
+projects. Transcript paths may also predate explicit source tracking, so verify
+the source belongs to the project before changing its visibility.
+
+Once you confirm a document is misplaced, hide that specific copy and retain
+the original row. Replace the example IDs with those from the audit report.
+
+```bash
+npm run source-audit -- quarantine 100 42
+npm run source-audit -- restore 100 42
+```
+
+Use `unscoped` in place of a project ID for a candidate with no recorded project.
+Quarantine excludes the document from future retrieval and decision extraction.
+Quarantine does not transfer the document to another project.
+
+**Re-extract from memory** adds decisions from new or updated sources without
+replacing saved decisions or their reviews. Tacit skips source text it already
+processed successfully and retries failed sources on the next run. Each new
+decision keeps the source path when available and the ID of the document that
+was analyzed.
+
+Click a source label in Decisions or on a decision card in Chat to open the
+saved document in Tacit. Older path-only references open when exactly one
+document in the project matches. Tacit explains when a source is missing,
+quarantined, or ambiguous.
+
+When source sync imports changed text, it keeps any earlier copy cited by a
+decision. The source panel labels that copy as an earlier version. Search and
+re-extraction use the current copy. Older decisions that saved only a path still
+open the current document when the path identifies a single match.
+
+When a successful source scan confirms a previously synced file is gone, Tacit
+removes it from search and re-extraction. Decisions can still open the exact
+copy they cited. The source panel shows that the file was deleted and the date
+sync confirmed it was missing. If the file returns, the panel shows the cited
+copy as an earlier version. An incomplete GitHub listing fails the sync before
+it changes memory, and a listed file whose content could not be read stays available.
+
+Sources in saved Chat answers open the text saved with that answer. Updating or
+deleting a file during sync leaves that text available in Chat. Older answers
+that saved only a path show the source as unavailable when Tacit has no exact copy.
+
+Jira re-imports also keep the exact ticket version cited by a saved decision.
+Search uses the latest imported ticket, and re-importing an unchanged ticket keeps
+its document ID.
+
+For tickets you have verified were deleted in Jira, open **Confirm deleted Jira
+tickets** under **Import issues into memory**, enter the issue keys, and run the
+import. Tacit checks the keys with the project's Jira connection before removing
+them from search. Decisions keep their cited text and show when the deletion was
+confirmed. An ordinary import leaves tickets omitted from Jira's results alone.
+Saved Chat citations also show the confirmation date, even when their text is the
+only copy Tacit retained. For a previously removed ticket with no recorded date,
+confirm it again to record the date of that check.
+
+Run `npm run source-audit -- history` to flag previously saved decisions and
+assistant messages for review. The report identifies the project, saved record,
+and source path without exposing answer text, decision text, or source contents.
+It checks decision references, saved answer context, and decision cards in chat.
+The command opens the database read-only, and flags are recalculated each time.
+
+- `quarantined-source` means the matching documents in that project are all quarantined.
+- `possible-shared-source` means a legacy candidate matches, but the source may be
+  legitimate or the same path may refer to several documents.
+- `legacy-path-only` means the saved path looks like a legacy import and the
+  corresponding document or saved version could not be found in that project.
+
+A document in an answer's context may not have been cited or used by the model.
+The coverage counts show records with no project and scoped records without usable
+references. The audit cannot infer sources from answer wording alone.
+
+In Tacit, open **Review sources** on a flagged decision or assistant message to
+see the source path, matching document IDs when available, and why the source
+was flagged. The saved text stays visible, and the flags refresh the next time
+you load the decision log or conversation.
+
+After checking the flags, select **Mark reviewed**. Project members can see who
+reviewed the current set of flags and when. The acknowledgment is stored
+separately from the answer or decision. It leaves the flags visible and has
+no effect on source quarantine. If the current flags differ from those that
+were reviewed, the record asks for another review.
+
+Open **Needs Review** in the sidebar to see flagged decisions and saved chat
+answers still awaiting review in the active project. Select an entry to open
+the saved record. The list uses the shared project acknowledgment and reflects
+any changes when reopened.
+Switch to **Reviewed** to find decisions and answers whose current flags were
+acknowledged, with the latest reviews first. Each entry shows the reviewer
+when available and the review time in UTC.
+If you marked an item reviewed by mistake, select **Undo Review** beside it.
+This removes your acknowledgment and sends a still-flagged item back to
+**Needs Review**. The original record and its sources stay intact.
+
 ## Agents
+
 
 - **Ticket Tester** — clones a branch, generates & runs the ticket's tests, posts
   a pass/fail verdict to Jira. Live view shows each test as a pass/fail card.

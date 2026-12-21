@@ -73,7 +73,8 @@ export async function listOpenPRs(repo = DEFAULT_REPO): Promise<PullRequest[]> {
 /** List every file path in the repo at a ref (recursive git tree). */
 export async function listRepoFiles(
   ref: string,
-  repo = DEFAULT_REPO
+  repo = DEFAULT_REPO,
+  { requireComplete = false }: { requireComplete?: boolean } = {},
 ): Promise<string[]> {
   try {
     const out = await run(
@@ -81,16 +82,19 @@ export async function listRepoFiles(
       [
         "api",
         `repos/${repo}/git/trees/${ref}?recursive=1`,
-        "-q",
-        '.tree[] | select(.type=="blob") | .path',
       ],
       { timeoutMs: 30_000 }
     );
-    return out
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-  } catch {
+    const result = JSON.parse(out) as {
+      truncated?: boolean;
+      tree?: { type: string; path: string }[];
+    };
+    if (!Array.isArray(result.tree) || (requireComplete && result.truncated !== false)) {
+      throw new Error(`GitHub did not return a complete file listing for ${repo}.`);
+    }
+    return result.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path);
+  } catch (error) {
+    if (requireComplete) throw error;
     return [];
   }
 }

@@ -18,6 +18,9 @@ export async function POST(req: Request) {
     }
 
     const session = await getSession();
+    if (session.projectId === null) {
+      return NextResponse.json({ error: "No active project." }, { status: 400 });
+    }
     const docs = await search(proposal, 6, session.projectId);
     const prompt = foresightPrompt(proposal, formatChunks(docs));
 

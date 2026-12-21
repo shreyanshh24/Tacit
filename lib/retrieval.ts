@@ -29,12 +29,13 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-/** Brute-force vector search over documents (optionally scoped to a project). */
+/** Brute-force vector search over one project's documents. */
 export async function search(
   query: string,
   topK = 8,
   projectId?: number | null
 ): Promise<RetrievedDoc[]> {
+  if (projectId == null) return [];
   const queryVec = await embed(query);
   return searchWithVector(queryVec, topK, projectId);
 }
@@ -56,16 +57,13 @@ export function searchWithVector(
   topK = 8,
   projectId?: number | null
 ): RetrievedDoc[] {
+  if (projectId == null) return [];
   const db = getDb();
-  const rows = (
-    projectId != null
-      ? db
-          .prepare(
-            "SELECT * FROM documents WHERE embedding IS NOT NULL AND project_id = ?"
-          )
-          .all(projectId)
-      : db.prepare("SELECT * FROM documents WHERE embedding IS NOT NULL").all()
-  ) as DocumentRow[];
+  const rows = db.prepare(
+    `SELECT * FROM documents
+     WHERE embedding IS NOT NULL AND project_id = ? AND quarantined_at IS NULL AND superseded_at IS NULL`
+  )
+    .all(projectId) as DocumentRow[];
 
   const scored = rows.map((row) => {
     const vec = JSON.parse(row.embedding as string) as number[];

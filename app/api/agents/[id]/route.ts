@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getDb, AgentRow, AgentRunRow } from "@/lib/db";
+import { getDb, AgentRunRow } from "@/lib/db";
 import { unscheduleAgent } from "@/lib/agents/scheduler";
+import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,17 +12,15 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const db = getDb();
-  const agent = db
-    .prepare("SELECT * FROM agents WHERE id = ?")
-    .get(Number(id)) as AgentRow | undefined;
+  const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const db = getDb();
 
   const runs = db
     .prepare(
       "SELECT id, status, trigger, started_at, finished_at, result, jira_ref, pr_ref FROM agent_runs WHERE agent_id = ? ORDER BY id DESC LIMIT 20"
     )
-    .all(Number(id)) as AgentRunRow[];
+    .all(agent.id) as AgentRunRow[];
 
   return NextResponse.json({
     agent: {
@@ -51,9 +50,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  const agent = await getProjectAgent(id);
+  if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const db = getDb();
-  unscheduleAgent(Number(id));
-  db.prepare("DELETE FROM agent_runs WHERE agent_id = ?").run(Number(id));
-  db.prepare("DELETE FROM agents WHERE id = ?").run(Number(id));
+  db.transaction(() => {
+    db.prepare("DELETE FROM agent_runs WHERE agent_id = ?").run(agent.id);
+    db.prepare("DELETE FROM agents WHERE id = ?").run(agent.id);
+  })();
+  unscheduleAgent(agent.id);
   return NextResponse.json({ ok: true });
 }

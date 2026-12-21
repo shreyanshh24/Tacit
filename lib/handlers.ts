@@ -3,7 +3,6 @@
 // back to the client (a streamed LLM answer, structured cards, or static text).
 
 import { search, formatChunks, type RetrievedDoc } from "./retrieval";
-import { getBranchDocChunks } from "./repoDocs";
 import { memoryPrompt, foresightPrompt, assumptionsPrompt } from "./prompts";
 import { generateJSON } from "./llm";
 import { embed } from "./embeddings";
@@ -23,6 +22,7 @@ export type ChatMode =
   | "smalltalk";
 
 export interface SourceMeta {
+  document_id?: number;
   source_id: string | null;
   title: string | null;
   author: string | null;
@@ -49,6 +49,7 @@ function mapSources(
   docs: Awaited<ReturnType<typeof search>>
 ): SourceMeta[] {
   return docs.map((d) => ({
+    document_id: d.id,
     source_id: d.source_id,
     title: d.title,
     author: d.author,
@@ -82,7 +83,7 @@ function toRetrieved(row: DocumentRow): RetrievedDoc {
  * regardless of embedding rank. Makes "is X resolved?" / "what happened to X?"
  * reliable.
  */
-function keyBoostDocs(question: string, projectId: number | null): RetrievedDoc[] {
+function keyBoostDocs(question: string, projectId: number): RetrievedDoc[] {
   const keys = Array.from(
     new Set(question.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [])
   );
@@ -92,11 +93,13 @@ function keyBoostDocs(question: string, projectId: number | null): RetrievedDoc[
   const seen = new Set<string>();
   for (const key of keys) {
     const exact = db
-      .prepare("SELECT * FROM documents WHERE project_id IS ? AND source_id = ? LIMIT 1")
+      .prepare(`SELECT * FROM documents WHERE project_id = ? AND source_id = ?
+        AND quarantined_at IS NULL AND superseded_at IS NULL LIMIT 1`)
       .get(projectId, key) as DocumentRow | undefined;
     const mentions = db
       .prepare(
-        "SELECT * FROM documents WHERE project_id IS ? AND source_id <> ? AND content LIKE ? LIMIT 3"
+        `SELECT * FROM documents WHERE project_id = ? AND source_id <> ?
+          AND quarantined_at IS NULL AND superseded_at IS NULL AND content LIKE ? LIMIT 3`
       )
       .all(projectId, key, `%${key}%`) as DocumentRow[];
     for (const row of [exact, ...mentions].filter(Boolean) as DocumentRow[]) {
@@ -129,12 +132,12 @@ export async function runMemory(
   question: string,
   session: Session
 ): Promise<HandlerResult> {
-  const [hits, branchDocs] = await Promise.all([
-    search(question, 8, session.projectId),
-    getBranchDocChunks(question),
-  ]);
-  const boost = keyBoostDocs(question, session.projectId ?? null);
-  const docs = mergeDocs([boost, branchDocs, hits], 10);
+  if (session.projectId === null) {
+    return { mode: "memory", staticText: "Select a project to search its memory." };
+  }
+  const hits = await search(question, 8, session.projectId);
+  const boost = keyBoostDocs(question, session.projectId);
+  const docs = mergeDocs([boost, hits], 10);
   await logActivity({ type: "memory", title: question });
   return {
     mode: "memory",
@@ -148,11 +151,10 @@ export async function runForesight(
   proposal: string,
   session: Session
 ): Promise<HandlerResult> {
-  const [hits, branchDocs] = await Promise.all([
-    search(proposal, 6, session.projectId),
-    getBranchDocChunks(proposal),
-  ]);
-  const docs = [...branchDocs, ...hits];
+  if (session.projectId === null) {
+    return { mode: "foresight", staticText: "Select a project to use its history for foresight." };
+  }
+  const docs = await search(proposal, 6, session.projectId);
   const firstLine = proposal.trim().split("\n")[0].slice(0, 120);
   await logActivity({ type: "foresight", title: "Pre-mortem", detail: firstLine });
   return {
@@ -220,16 +222,9 @@ export async function runAssumptions(
 
 /** Decisions: list the decisions already extracted for this project (cards). */
 export async function runDecisions(session: Session): Promise<HandlerResult> {
-  const db = getDb();
-  const rows = (
-    session.projectId
-      ? db
-          .prepare(
-            "SELECT * FROM decisions WHERE project_id = ? ORDER BY ts DESC, id DESC"
-          )
-          .all(session.projectId)
-      : db.prepare("SELECT * FROM decisions ORDER BY ts DESC, id DESC").all()
-  ) as DecisionRow[];
+  const rows = session.projectId === null ? [] : getDb()
+    .prepare("SELECT * FROM decisions WHERE project_id = ? ORDER BY ts DESC, id DESC")
+    .all(session.projectId) as DecisionRow[];
 
   const items = rows.map((r) => ({
     id: r.id,
@@ -241,6 +236,7 @@ export async function runDecisions(session: Session): Promise<HandlerResult> {
     alternatives: safeParse(r.alternatives),
     people: safeParse(r.people),
     source_ids: safeParse(r.source_ids),
+    source_document_id: r.source_document_id,
   }));
 
   return {

@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import CitationText from "@/components/CitationText";
 import ConnectJira from "@/components/ConnectJira";
-import { useSources } from "@/components/SourcesProvider";
+import SourceReview from "@/components/SourceReview";
+import DecisionSources from "@/components/DecisionSources";
+import { useSources, type SourceDoc } from "@/components/SourcesProvider";
 import { useSession } from "@/components/SessionProvider";
-import { type StreamSource } from "@/components/streamClient";
+import type { HistoryFlag } from "@/lib/sourceAudit";
+import type { SourceReviewState } from "@/lib/sourceReviewAcknowledgments";
+import { reviewTargetId } from "@/lib/reviewLinks";
 
 interface Cards {
   type: "assumptions" | "decisions";
@@ -18,8 +22,10 @@ interface Msg {
   mode?: string;
   content: string;
   status?: string;
-  sources?: StreamSource[] | null;
+  sources?: SourceDoc[] | null;
   cards?: Cards | null;
+  sourceReview?: HistoryFlag[];
+  sourceReviewState?: SourceReviewState | null;
 }
 
 interface Conversation {
@@ -32,6 +38,33 @@ const EXAMPLES = [
   "What caused the September sync outage and how do we prevent it?",
   "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, no manual review.",
   "Show me the recorded decisions.",
+];
+
+// Empty-state suggestion cards (tag + prompt), styled after the product design.
+const SUGGESTIONS: { tag: string; tagCls: string; label: string }[] = [
+  {
+    tag: "Remembered",
+    tagCls: "bg-amber-400/15 text-amber-300",
+    label: "Why did we kill the App Marketplace?",
+  },
+  {
+    tag: "Pre-mortem",
+    tagCls: "bg-fuchsia-500/15 text-fuchsia-300",
+    label:
+      "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, no manual review.",
+  },
+  {
+    tag: "Decisions",
+    tagCls: "bg-emerald-500/15 text-emerald-300",
+    label: "Show me the recorded decisions.",
+  },
+];
+
+// Mode chips above the composer — prefill a starter, user edits then sends.
+const MODE_CHIPS: { label: string; starter: string }[] = [
+  { label: "Ask memory", starter: "" },
+  { label: "Pre-mortem", starter: "Run a pre-mortem: " },
+  { label: "Capture", starter: "Capture: " },
 ];
 
 // Every capability Chat can auto-route to, grouped for the "Prompt ideas" panel.
@@ -78,7 +111,6 @@ function CategoryTag({ category }: { category: string }) {
 
 export default function ChatPage() {
   const { project } = useSession();
-  const { register } = useSources();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -86,6 +118,7 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeIdRef = useRef<number | null>(null);
+  const answerAnchorRef = useRef<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showHints, setShowHints] = useState(false);
 
@@ -94,16 +127,19 @@ export default function ChatPage() {
   }, [activeId]);
 
   useEffect(() => {
+    if (answerAnchorRef.current) {
+      const target = document.getElementById(answerAnchorRef.current);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        target.focus({ preventScroll: true });
+        answerAnchorRef.current = null;
+        return;
+      }
+      if (!messages.length) return;
+      answerAnchorRef.current = null;
+    }
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages]);
-
-  const applyMessages = useCallback(
-    (msgs: Msg[]) => {
-      setMessages(msgs);
-      for (const m of msgs) if (m.sources?.length) register(m.sources);
-    },
-    [register]
-  );
 
   const loadConversations = useCallback(async () => {
     const d = await fetch("/api/conversations").then((r) => r.json());
@@ -120,18 +156,19 @@ export default function ChatPage() {
         .then((r) => r.json())
         .catch(() => null);
       if (!d || activeIdRef.current !== id) return;
-      applyMessages(d.messages ?? []);
+      setMessages(d.messages ?? []);
       if ((d.messages ?? []).some((m: Msg) => m.status === "streaming")) {
         if (pollRef.current) clearTimeout(pollRef.current);
         pollRef.current = setTimeout(() => refresh(id), 400);
       }
     },
-    [applyMessages]
+    []
   );
 
   const openConversation = useCallback(
-    (id: number) => {
+    (id: number, answerAnchor: string | null = null) => {
       if (pollRef.current) clearTimeout(pollRef.current);
+      answerAnchorRef.current = answerAnchor;
       activeIdRef.current = id;
       setActiveId(id);
       setMessages([]);
@@ -140,13 +177,22 @@ export default function ChatPage() {
     [refresh]
   );
 
-  // Initial load: list conversations + open the most recent.
+  // Open the linked conversation when arriving from Needs Review.
   useEffect(() => {
+    let cancelled = false;
     (async () => {
+      const conversationId = Number(new URLSearchParams(window.location.search).get("conversation"));
+      if (Number.isSafeInteger(conversationId) && conversationId > 0) {
+        const anchor = reviewTargetId(window.location.search, window.location.hash, "answer");
+        openConversation(conversationId, anchor);
+        await loadConversations();
+        return;
+      }
       const list = await loadConversations();
-      if (list[0]) openConversation(list[0].id);
+      if (!cancelled && list[0]) openConversation(list[0].id);
     })();
     return () => {
+      cancelled = true;
       if (pollRef.current) clearTimeout(pollRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,6 +201,7 @@ export default function ChatPage() {
   function newChat() {
     if (pollRef.current) clearTimeout(pollRef.current);
     activeIdRef.current = null;
+    answerAnchorRef.current = null;
     setActiveId(null);
     setMessages([]);
   }
@@ -269,22 +316,36 @@ export default function ChatPage() {
 
         <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
           {empty ? (
-            <div className="mt-6">
-              <p className="text-center text-sm text-neutral-400">
-                Ask about this project&apos;s memory, paste a plan for a pre-mortem, or capture a note.
+            <div className="mx-auto max-w-xl pt-10">
+              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-400">
+                Organizational memory
               </p>
-              <div className="mx-auto mt-5 grid max-w-xl gap-2">
-                {EXAMPLES.map((ex) => (
+              <h1 className="text-[2rem] font-extrabold leading-[1.12] tracking-tight text-white">
+                Ask the team what it already knows.
+              </h1>
+              <p className="mt-3 text-[15px] leading-relaxed text-neutral-400">
+                Every ticket, doc, transcript and commit in{" "}
+                {project?.name ?? "this project"} is in memory. Answers come back with the
+                full decision trail attached.
+              </p>
+              <div className="mt-7 grid gap-2.5">
+                {SUGGESTIONS.map((s) => (
                   <button
-                    key={ex}
-                    onClick={() => send(ex)}
-                    className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-left text-[13px] text-neutral-300 hover:border-amber-400/30 hover:bg-white/[0.04]"
+                    key={s.label}
+                    onClick={() => send(s.label)}
+                    className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4 py-4 text-left transition-all hover:-translate-y-px hover:border-amber-400/40"
                   >
-                    {ex}
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-[0.1em] ${s.tagCls}`}
+                    >
+                      {s.tag}
+                    </span>
+                    <span className="flex-1 text-[14px] text-neutral-200">{s.label}</span>
+                    <span className="text-[15px] text-neutral-600 group-hover:text-amber-400">↵</span>
                   </button>
                 ))}
               </div>
-              <div className="mx-auto mt-6 max-w-xl">
+              <div className="mt-6">
                 <ConnectJira />
               </div>
             </div>
@@ -330,8 +391,19 @@ export default function ChatPage() {
           </div>
         )}
 
-        <div className="border-t border-white/[0.06] px-6 py-4">
-          <div className="flex items-end gap-2">
+        <div className="px-6 pb-5 pt-1">
+          <div className="mb-2.5 flex gap-1.5">
+            {MODE_CHIPS.map((c) => (
+              <button
+                key={c.label}
+                onClick={() => setInput(c.starter)}
+                className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11.5px] font-bold text-neutral-300 transition-colors hover:border-amber-400/40 hover:text-amber-200"
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-end gap-2.5 rounded-[18px] border border-white/[0.12] bg-white/[0.03] py-2.5 pl-4 pr-2.5 shadow-2xl shadow-black/30 transition-colors focus-within:border-amber-400/40">
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -343,18 +415,21 @@ export default function ChatPage() {
               }}
               rows={1}
               placeholder="Ask a question, paste a plan, or type / for a command…"
-              className="max-h-40 flex-1 resize-none rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-amber-400/40 focus:outline-none"
+              className="max-h-40 flex-1 resize-none border-none bg-transparent py-1.5 text-[14.5px] text-neutral-100 placeholder:text-neutral-600 focus:outline-none"
             />
             <button
               onClick={() => send(input)}
               disabled={sending || !input.trim()}
-              className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-medium text-[#0a0a0c] transition-opacity disabled:opacity-40"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-[15px] font-extrabold text-[#14100a] shadow-[0_0_20px_rgba(251,191,36,0.3)] transition-opacity disabled:opacity-40"
+              title="Send"
             >
-              {sending ? "…" : "Send"}
+              {sending ? "…" : "↑"}
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] text-neutral-600">
-            {streaming ? "Generating… (keeps running if you switch tabs)" : "Auto-routes to memory, foresight, assumptions, decisions, or capture"} · Enter to send
+          <p className="mt-2 text-center font-mono text-[10.5px] text-neutral-600">
+            {streaming
+              ? "generating… keeps running if you switch tabs"
+              : `answers cite sources · memory scoped to ${project?.name ?? "this project"}`}
           </p>
         </div>
       </div>
@@ -363,7 +438,11 @@ export default function ChatPage() {
 }
 
 function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
-  const { open } = useSources();
+  const { project } = useSession();
+  const { openDocument } = useSources();
+  function openSource(source: SourceDoc) {
+    if (project && source.content != null && !source.unavailable_reason) openDocument(source, project.id);
+  }
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
@@ -375,16 +454,21 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
   }
 
   return (
-    <div className="flex justify-start">
-      <div className="max-w-[92%] space-y-3">
+    <div
+      id={msg.id === undefined ? undefined : `answer-${msg.id}`}
+      tabIndex={msg.id === undefined ? undefined : -1}
+      className="flex gap-3.5 rounded-xl focus:outline-1 focus:outline-offset-4 focus:outline-amber-400/40"
+    >
+      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-br from-amber-300 to-amber-600 text-[13px] font-extrabold text-[#14100a] shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+        T
+      </div>
+      <div className="min-w-0 flex-1 space-y-3.5">
         {msg.mode && (
-          <span className="inline-block rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] uppercase tracking-wide text-neutral-400">
-            {msg.mode}
-          </span>
+          <div className="text-[12px] font-bold text-neutral-100">{msg.mode}</div>
         )}
-        <div className="rounded-2xl rounded-bl-sm bg-white/[0.03] px-4 py-3 text-sm text-neutral-200">
+        <div className="text-[15px] leading-[1.7] text-neutral-200">
           {msg.content ? (
-            <CitationText text={msg.content} streaming={streaming} />
+            <CitationText text={msg.content} streaming={streaming} sources={msg.sources} onOpen={openSource} />
           ) : (
             <span className="animate-pulse text-neutral-500">Thinking…</span>
           )}
@@ -397,17 +481,33 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
           <DecisionCards items={msg.cards.items as DecisionItem[]} />
         )}
 
+        <SourceReview
+          key={`${msg.id ?? ""}:${msg.sourceReviewState?.version ?? ""}`}
+          flags={msg.sourceReview}
+          record="answer"
+          recordId={msg.id}
+          state={msg.sourceReviewState}
+        />
+
         {msg.sources && msg.sources.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {msg.sources.map((s) => (
+          <div className="flex flex-wrap gap-2">
+            {msg.sources.map((s, i) => (
               <button
-                key={s.source_id}
-                onClick={() => s.source_id && open(s.source_id)}
-                className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-neutral-300 hover:bg-white/[0.08]"
-                title={s.title ?? ""}
+                key={`${i}:${s.document_id ?? s.source_id}`}
+                type="button"
+                onClick={() => openSource(s)}
+                disabled={!!s.unavailable_reason || s.content == null}
+                className="flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] py-1.5 pl-1.5 pr-3 text-[11.5px] font-medium text-neutral-300 transition-colors enabled:hover:border-amber-400/40 enabled:hover:text-white disabled:opacity-60"
+                title={s.unavailable_reason ?? s.title ?? "View saved source"}
               >
-                {s.source_id}
-                {s.linked_jira_key ? ` · ${s.linked_jira_key}` : ""}
+                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-amber-400/15 font-mono text-[10px] text-amber-300">
+                  {i + 1}
+                </span>
+                <span className="max-w-[220px] truncate">{s.title ?? s.source_id}</span>
+                {s.unavailable_reason && <span className="text-neutral-400">Unavailable</span>}
+                {s.linked_jira_key && (
+                  <span className="font-mono text-[10px] text-neutral-500">{s.linked_jira_key}</span>
+                )}
               </button>
             ))}
           </div>
@@ -458,6 +558,7 @@ function AssumptionCards({ items }: { items: AssumptionItem[] }) {
 }
 
 interface DecisionItem {
+  id?: number;
   title: string;
   decision: string;
   reasoning: string;
@@ -490,6 +591,9 @@ function DecisionCards({ items }: { items: DecisionItem[] }) {
           </div>
           {d.decision && <p className="mt-1 text-[12px] text-neutral-300">{d.decision}</p>}
           {d.reasoning && <p className="mt-1 text-[12px] text-neutral-500">{d.reasoning}</p>}
+          {typeof d.id === "number" && d.source_ids?.length ? (
+            <div className="mt-3"><DecisionSources decisionId={d.id} sourceIds={d.source_ids} /></div>
+          ) : null}
         </div>
       ))}
     </div>

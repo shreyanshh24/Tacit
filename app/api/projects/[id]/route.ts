@@ -15,14 +15,14 @@ export async function DELETE(
   const session = await getSession();
 
   const project = db
-    .prepare("SELECT * FROM projects WHERE id = ?")
-    .get(projectId) as ProjectRow | undefined;
+    .prepare("SELECT * FROM projects WHERE id = ? AND team_id = ?")
+    .get(projectId, session.teamId) as ProjectRow | undefined;
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
   const me = session.memberId
     ? (db.prepare("SELECT * FROM members WHERE id = ?").get(session.memberId) as MemberRow | undefined)
     : undefined;
-  const isOwner = project.owner_member_id === session.memberId;
+  const isOwner = session.memberId !== null && project.owner_member_id === session.memberId;
   const isAdmin = me?.role === "Admin";
   if (!isOwner && !isAdmin) {
     return NextResponse.json(

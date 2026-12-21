@@ -37,7 +37,12 @@ function applyMigrations(db: Database.Database) {
   ensureColumn(db, "documents", "member_id", "INTEGER");
   ensureColumn(db, "documents", "linked_jira_key", "TEXT");
   ensureColumn(db, "documents", "linked_jira_url", "TEXT");
+  ensureColumn(db, "documents", "sync_origin", "TEXT");
+  ensureColumn(db, "documents", "quarantined_at", "TEXT");
+  ensureColumn(db, "documents", "superseded_at", "TEXT");
+  ensureColumn(db, "documents", "source_deleted_at", "TEXT");
   ensureColumn(db, "decisions", "project_id", "INTEGER");
+  ensureColumn(db, "decisions", "source_document_id", "INTEGER");
   ensureColumn(db, "projects", "jira_base_url", "TEXT");
   ensureColumn(db, "projects", "jira_email", "TEXT");
   ensureColumn(db, "projects", "jira_token", "TEXT");
@@ -69,6 +74,38 @@ function applyMigrations(db: Database.Database) {
       sources TEXT,                  -- JSON array of source metadata
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS source_review_acknowledgments (
+      project_id INTEGER NOT NULL,
+      record_type TEXT NOT NULL CHECK (record_type IN ('decision', 'answer')),
+      record_id INTEGER NOT NULL,
+      version TEXT NOT NULL,
+      reviewer_id INTEGER NOT NULL,
+      reviewed_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, record_type, record_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS decision_extraction_sources (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      source_key TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      PRIMARY KEY (project_id, source_key, content_hash)
+    );
+
+    CREATE TABLE IF NOT EXISTS jira_issue_deletions (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      issue_key TEXT NOT NULL,
+      confirmed_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, issue_key)
+    );
+
+    INSERT OR IGNORE INTO jira_issue_deletions (project_id, issue_key, confirmed_at)
+    SELECT archived.project_id, archived.source_id, MIN(archived.source_deleted_at)
+    FROM documents archived JOIN projects p ON p.id = archived.project_id
+    WHERE archived.source = 'jira' AND archived.source_id IS NOT NULL AND archived.source_deleted_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM documents active WHERE active.project_id = archived.project_id
+        AND active.source = 'jira' AND active.source_id = archived.source_id AND active.superseded_at IS NULL)
+    GROUP BY archived.project_id, archived.source_id;
 
     -- v2: Agents -------------------------------------------------------------
     CREATE TABLE IF NOT EXISTS agents (
@@ -103,6 +140,7 @@ function applyMigrations(db: Database.Database) {
   // Chat: incremental streaming + resume (content written as it generates).
   ensureColumn(db, "chat_messages", "status", "TEXT");
   ensureColumn(db, "chat_messages", "meta", "TEXT");
+  ensureColumn(db, "source_review_acknowledgments", "review_token", "TEXT");
   migrationsApplied = true;
 }
 
@@ -260,6 +298,7 @@ export interface DecisionRow {
   outcome: string | null;
   ts: string | null;
   source_ids: string | null;
+  source_document_id: number | null;
   project_id: number | null;
 }
 

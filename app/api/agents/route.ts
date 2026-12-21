@@ -8,16 +8,12 @@ export const dynamic = "force-dynamic";
 
 /** List agents for the active project, each with its latest run. */
 export async function GET() {
-  initScheduler();
   const session = await getSession();
+  if (session.projectId === null) return NextResponse.json({ agents: [] });
+  initScheduler();
   const db = getDb();
-  const agents = (
-    session.projectId
-      ? db
-          .prepare("SELECT * FROM agents WHERE project_id = ? ORDER BY id DESC")
-          .all(session.projectId)
-      : db.prepare("SELECT * FROM agents ORDER BY id DESC").all()
-  ) as AgentRow[];
+  const agents = db.prepare("SELECT * FROM agents WHERE project_id = ? ORDER BY id DESC")
+    .all(session.projectId) as AgentRow[];
 
   const lastRun = db.prepare(
     "SELECT * FROM agent_runs WHERE agent_id = ? ORDER BY id DESC LIMIT 1"
@@ -51,6 +47,9 @@ export async function GET() {
 /** Create an agent. */
 export async function POST(req: Request) {
   const session = await getSession();
+  if (session.projectId === null) {
+    return NextResponse.json({ error: "No active project." }, { status: 400 });
+  }
   const body = await req.json();
   const type = String(body?.type || "");
   if (!["scrum", "tester", "pr_security"].includes(type)) {

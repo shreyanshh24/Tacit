@@ -1,29 +1,30 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { syncSources } from "@/lib/sources";
-import { runExtractForProject } from "@/lib/ingest";
+import { getDb } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/**
- * (Re)ingest Drive docs + transcripts + repo docs into the active project's
- * memory, then re-extract decisions from the richer corpus.
- */
+/** Import the active project's configured documents into its memory. */
 export async function POST() {
   try {
     const session = await getSession();
-    const result = await syncSources(session.projectId ?? null);
-    let decisions = 0;
-    if (session.projectId) {
-      const ext = await runExtractForProject(session.projectId);
-      decisions = ext.decisions;
+    if (session.projectId === null) {
+      return NextResponse.json({ error: "Select a project before syncing sources." }, { status: 400 });
     }
-    return NextResponse.json({ ok: true, ...result, decisions });
+    const ownsProject = getDb().prepare(
+      "SELECT 1 FROM projects WHERE id = ? AND team_id = ? AND owner_member_id = ?"
+    ).get(session.projectId, session.teamId, session.memberId);
+    if (!ownsProject) {
+      return NextResponse.json({ error: "Only the project owner can sync sources." }, { status: 403 });
+    }
+    return NextResponse.json({ ok: true, ...await syncSources(session.projectId) });
   } catch (e) {
+    console.error("Project source sync failed", e);
     return NextResponse.json(
-      { error: String((e as Error).message ?? e) },
+      { error: "Source sync failed. Check the project's source configuration and server logs." },
       { status: 500 }
     );
   }

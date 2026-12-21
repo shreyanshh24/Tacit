@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb, TeamRow, MemberRow, ProjectRow } from "@/lib/db";
-import { getSession, writeSession, clearSession, Session } from "@/lib/session";
+import { getSession, writeSession, clearSession, resolveSession, Session } from "@/lib/session";
+import { PROJECT_SUMMARY_COLUMNS } from "@/lib/projectSummary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ function hydrate(session: Session) {
     ? (db.prepare("SELECT * FROM members WHERE id = ?").get(session.memberId) as MemberRow | undefined)
     : undefined;
   const project = session.projectId
-    ? (db.prepare("SELECT * FROM projects WHERE id = ?").get(session.projectId) as ProjectRow | undefined)
+    ? (db.prepare(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM projects WHERE id = ?`).get(session.projectId) as ProjectRow | undefined)
     : undefined;
   return {
     session,
@@ -32,11 +33,21 @@ export async function GET() {
 export async function POST(req: Request) {
   const current = await getSession();
   const body = (await req.json()) as Partial<Session>;
+  const teamId = body.teamId === undefined ? current.teamId : body.teamId;
+  const memberId = body.memberId === undefined
+    ? (teamId === current.teamId ? current.memberId : null)
+    : body.memberId;
+  const sameMember = teamId === current.teamId && memberId === current.memberId;
   const next: Session = {
-    teamId: body.teamId !== undefined ? body.teamId : current.teamId,
-    memberId: body.memberId !== undefined ? body.memberId : current.memberId,
-    projectId: body.projectId !== undefined ? body.projectId : current.projectId,
+    teamId,
+    memberId,
+    projectId: body.projectId === undefined ? (sameMember ? current.projectId : null) : body.projectId,
   };
+  const resolved = resolveSession(next);
+  if (resolved.teamId !== next.teamId || resolved.memberId !== next.memberId ||
+      resolved.projectId !== next.projectId) {
+    return NextResponse.json({ error: "Invalid team, member, or project selection." }, { status: 403 });
+  }
   await writeSession(next);
   return NextResponse.json(hydrate(next));
 }

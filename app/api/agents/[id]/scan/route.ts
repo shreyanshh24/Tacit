@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { scanScrumFolder } from "@/lib/agents/scrumWatch";
+import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,9 @@ export async function POST(
 ) {
   const { id } = await params;
   try {
-    const result = scanScrumFolder(Number(id));
+    const agent = await getProjectAgent(id);
+    if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const result = scanScrumFolder(agent.id);
     return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(

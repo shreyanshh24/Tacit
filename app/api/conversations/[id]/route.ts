@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { getDb, ChatMessageRow, ChatConversationRow } from "@/lib/db";
+import { getSession } from "@/lib/session";
+import { createProjectSourceReview } from "@/lib/sourceAudit";
+import { createSourceReviewStateReader } from "@/lib/sourceReviewAcknowledgments";
+import { createChatSourceReader } from "@/lib/chatSources";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,10 +14,15 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  const session = await getSession();
+  if (session.projectId === null) {
+    return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+  }
   const db = getDb();
   const conv = db
-    .prepare("SELECT * FROM chat_conversations WHERE id = ?")
-    .get(Number(id)) as ChatConversationRow | undefined;
+    .prepare("SELECT * FROM chat_conversations WHERE id = ? AND project_id = ?")
+    .get(Number(id), session.projectId) as ChatConversationRow | undefined;
+  if (!conv) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
 
   const rows = db
     .prepare(
@@ -21,19 +30,13 @@ export async function GET(
     )
     .all(Number(id)) as ChatMessageRow[];
 
+  const review = createProjectSourceReview(db, session.projectId);
+  const readReviewState = createSourceReviewStateReader(db, session.projectId, "answer");
+  const readChatSources = createChatSourceReader(db, session.projectId);
   const messages = rows.map((r) => {
-    let sources = null;
-    let cards = null;
-    const metaStr = r.meta ?? r.sources; // meta for new rows, sources for legacy
-    if (metaStr) {
-      try {
-        const parsed = JSON.parse(metaStr);
-        sources = parsed?.sources ?? null;
-        cards = parsed?.cards ?? null;
-      } catch {
-        /* ignore */
-      }
-    }
+    const { sources, cards } = r.role === "assistant"
+      ? readChatSources(r.meta, r.sources) : { sources: null, cards: null };
+    const sourceReview = r.role === "assistant" ? review.answer(r.meta ?? null, r.sources) : [];
     return {
       id: r.id,
       role: r.role,
@@ -42,12 +45,14 @@ export async function GET(
       status: r.status ?? "done",
       sources,
       cards,
+      sourceReview,
+      sourceReviewState: r.status === "streaming" ? null : readReviewState(r.id, sourceReview),
     };
   });
 
   return NextResponse.json({
     id: Number(id),
-    title: conv?.title ?? null,
+    title: conv.title,
     messages,
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }

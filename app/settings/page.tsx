@@ -51,9 +51,10 @@ export default function SettingsPage() {
         return;
       }
       setSyncMsg(
-        `Synced ${data.docs} repo docs, ${data.drive} Drive docs, ${data.transcript} transcripts` +
-          (data.skipped ? ` (${data.skipped} duplicates skipped)` : "") +
-          (data.decisions != null ? ` · re-extracted ${data.decisions} decisions` : "")
+        data.docs + data.drive + data.transcript === 0
+          ? "No documents found in this project's configured sources."
+          : `Synced ${data.docs} repo docs, ${data.drive} local docs, ${data.transcript} transcripts` +
+            (data.skipped ? ` (${data.skipped} files skipped)` : "")
       );
     } finally {
       setBusy(null);
@@ -156,13 +157,13 @@ export default function SettingsPage() {
       <section className="mb-10 rounded-xl border border-white/[0.07] bg-white/[0.02] p-5">
         <p className="mb-1 text-sm font-semibold text-neutral-100">Knowledge sources</p>
         <p className="mb-4 text-[13px] text-neutral-500">
-          Re-ingest this project&apos;s memory from the Google Drive docs, local transcripts,
-          and the repo <code>docs/</code> on main — then re-extract decisions.
+          Import documents and transcripts from this project&apos;s configured sources.
+          The project owner can run a sync.
         </p>
         <div className="flex items-center gap-3">
           <button
             onClick={syncSources}
-            disabled={busy === "sync"}
+            disabled={!isOwner || busy === "sync"}
             className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-[#0a0a0c] disabled:opacity-50"
           >
             {busy === "sync" ? "Syncing…" : "Sync sources"}
