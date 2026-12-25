@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, TeamRow, MemberRow, ProjectRow } from "@/lib/db";
-import { getSession, writeSession, clearSession, resolveSession, Session } from "@/lib/session";
+import { demoMode, getSession, writeSession, clearSession, resolveSession, Session } from "@/lib/session";
 import { PROJECT_SUMMARY_COLUMNS } from "@/lib/projectSummary";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ function hydrate(session: Session) {
     : undefined;
   return {
     session,
+    demo: demoMode(),
     team: team ?? null,
     member: member ?? null,
     project: project ?? null,
@@ -32,7 +33,12 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const current = await getSession();
+  if (!demoMode() && !current.memberId) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const body = (await req.json()) as Partial<Session>;
+  if (!demoMode() && ((body.memberId !== undefined && body.memberId !== current.memberId) ||
+      (body.teamId !== undefined && body.teamId !== current.teamId))) {
+    return NextResponse.json({ error: "Cannot switch account." }, { status: 403 });
+  }
   const teamId = body.teamId === undefined ? current.teamId : body.teamId;
   const memberId = body.memberId === undefined
     ? (teamId === current.teamId ? current.memberId : null)

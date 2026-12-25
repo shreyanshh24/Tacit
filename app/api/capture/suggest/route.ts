@@ -1,3 +1,4 @@
+import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { generateJSON, friendlyGeminiError } from "@/lib/gemini";
 
@@ -11,6 +12,7 @@ interface IssueOpt {
 }
 
 export async function POST(req: Request) {
+  if (!(await getSession()).projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
   try {
     const { content, issues } = (await req.json()) as {
       content: string;

@@ -4,6 +4,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openSqliteFixture } from "./sqliteFixture";
 
+process.env.TACIT_DEMO_MODE = "true";
+delete process.env.GOOGLE_CLIENT_ID;
 mock.module("next/headers", {
   namedExports: {
     cookies: async () => ({

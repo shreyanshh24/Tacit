@@ -5,6 +5,7 @@
 // Embeddings are unaffected (they run locally via lib/embeddings).
 
 import { spawn } from "child_process";
+import { childEnvironment } from "./childEnvironment";
 import * as gemini from "./gemini";
 
 const PROVIDER = (process.env.LLM_PROVIDER || "claude").toLowerCase();
@@ -30,7 +31,7 @@ function spawnClaude(
   return new Promise((resolve, reject) => {
     const child = spawn(CLAUDE_BIN, args, {
       cwd: opts.cwd,
-      env: process.env,
+      env: childEnvironment(),
     });
     let out = "";
     let err = "";
@@ -142,7 +143,7 @@ export async function* streamText(
   }
 
   const args = baseArgs(opts, "stream-json");
-  const child = spawn(CLAUDE_BIN, args, { cwd: opts.cwd, env: process.env });
+  const child = spawn(CLAUDE_BIN, args, { cwd: opts.cwd, env: childEnvironment() });
   child.stdin.write(withSystem(prompt, system));
   child.stdin.end();
 

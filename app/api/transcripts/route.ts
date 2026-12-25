@@ -1,3 +1,4 @@
+import { demoMode } from "@/lib/session";
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
@@ -11,12 +12,14 @@ const DIR =
 
 /** List available transcript files (for the scrum agent form). */
 export async function GET() {
+  if (!demoMode()) return NextResponse.json({ error: "Demo only." }, { status: 403 });
   const files = listTranscripts().map((f) => ({ name: f.name, mtime: f.mtime }));
   return NextResponse.json({ transcripts: files });
 }
 
 /** Upload a transcript (name + text) into the transcripts folder. */
 export async function POST(req: Request) {
+  if (!demoMode()) return NextResponse.json({ error: "Demo only." }, { status: 403 });
   try {
     const { name, text } = await req.json();
     if (!text || typeof text !== "string") {

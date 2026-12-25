@@ -15,6 +15,7 @@ export async function GET(req: Request) {
     // Load the active project for both its Jira key and its stored connection.
     let project: ProjectRow | undefined;
     const session = await getSession();
+    if (!session.projectId) return NextResponse.json({ issues: [], error: "Select a project." }, { status: 401 });
     if (session.projectId) {
       project = getDb()
         .prepare("SELECT * FROM projects WHERE id = ?")

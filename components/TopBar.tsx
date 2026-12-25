@@ -6,7 +6,7 @@ import ProjectSwitcher from "./ProjectSwitcher";
 import ThemePicker from "./ThemePicker";
 
 export default function TopBar() {
-  const { team, member, project, isOwner, setSession, logout } = useSession();
+  const { team, member, project, isOwner, demo, setSession, logout } = useSession();
   const [menu, setMenu] = useState(false);
 
   const initials = (member?.name ?? "?")
@@ -58,10 +58,10 @@ export default function TopBar() {
                   <p className="text-sm font-medium text-foreground">{member?.name}</p>
                   <p className="text-[11px] text-muted">
                     {member?.role ? `${member.role} · ` : ""}
-                    {team?.name}
+                    {demo ? team?.name : member?.email}
                   </p>
                 </div>
-                <button
+                {demo && <button
                   onClick={() => {
                     setMenu(false);
                     setSession({ memberId: null });
@@ -69,7 +69,7 @@ export default function TopBar() {
                   className="block w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-hover"
                 >
                   Switch member
-                </button>
+                </button>}
                 <button
                   onClick={() => {
                     setMenu(false);

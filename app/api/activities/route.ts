@@ -9,31 +9,11 @@ export async function GET() {
   const session = await getSession();
   const db = getDb();
 
-  // Scope to the current team when available; otherwise show all (demo-friendly).
-  const rows = (
-    session.teamId
-      ? db
-          .prepare(
-            `SELECT a.*, m.name AS member_name,
-                    (SELECT COUNT(*) FROM comments c WHERE c.activity_id = a.id) AS comment_count
-             FROM activities a
-             LEFT JOIN members m ON m.id = a.member_id
-             WHERE a.team_id = ? OR a.team_id IS NULL
-             ORDER BY a.id DESC
-             LIMIT 200`
-          )
-          .all(session.teamId)
-      : db
-          .prepare(
-            `SELECT a.*, m.name AS member_name,
-                    (SELECT COUNT(*) FROM comments c WHERE c.activity_id = a.id) AS comment_count
-             FROM activities a
-             LEFT JOIN members m ON m.id = a.member_id
-             ORDER BY a.id DESC
-             LIMIT 200`
-          )
-          .all()
-  ) as Array<Record<string, unknown>>;
+  if (!session.memberId || !session.teamId) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  const rows = db.prepare(`SELECT a.*, m.name AS member_name,
+    (SELECT COUNT(*) FROM comments c WHERE c.activity_id = a.id) AS comment_count
+    FROM activities a LEFT JOIN members m ON m.id=a.member_id
+    WHERE a.team_id=? ORDER BY a.id DESC LIMIT 200`).all(session.teamId) as Array<Record<string, unknown>>;
 
   // Attach tagged members to each activity.
   const tagStmt = db.prepare(

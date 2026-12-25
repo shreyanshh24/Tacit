@@ -1,3 +1,5 @@
+import { demoMode } from "@/lib/session";
+import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getDb, MemberRow } from "@/lib/db";
 
@@ -9,6 +11,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!demoMode() && (await getSession()).teamId !== Number(id)) {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
   const db = getDb();
   const members = db
     .prepare("SELECT * FROM members WHERE team_id = ? ORDER BY created_at ASC")
@@ -21,6 +26,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!demoMode()) return NextResponse.json({ error: "Demo only." }, { status: 403 });
   const teamId = Number(id);
   const { name, email, role } = await req.json();
   if (!name || typeof name !== "string" || !name.trim()) {

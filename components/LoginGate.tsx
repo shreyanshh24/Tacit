@@ -1,16 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Sidebar, { TacitMark } from "./Sidebar";
 import TopBar from "./TopBar";
+import GoogleSignIn from "./GoogleSignIn";
 import ThemePicker from "./ThemePicker";
 import { useSession, Team, Member, Project } from "./SessionProvider";
 
 export default function LoginGate({ children }: { children: React.ReactNode }) {
-  const { loading, team, member, project, setSession, refresh } = useSession();
+  const { loading, team, member, project, setSession, refresh, demo, logout } = useSession();
 
   if (loading) {
     return <Splash label="Loading Tacit…" />;
+  }
+
+  if (!demo && (!team || !member)) {
+    return (
+      <AuthShell title="Sign in to Tacit" subtitle="Use your Google account to open your private workspace.">
+        <GoogleSignIn />
+      </AuthShell>
+    );
   }
 
   if (!team) {
@@ -41,11 +50,17 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   if (!project) {
     return (
       <AuthShell
-        step={3}
+        step={demo ? 3 : undefined}
         title="Open a project"
         subtitle="Projects hold your memory. Create one (you'll own it and connect Jira) or open an existing one."
-        onBack={() => setSession({ memberId: null })}
+        onBack={demo ? () => setSession({ memberId: null }) : undefined}
       >
+        {!demo && (
+          <div className="mb-5 flex items-center justify-between gap-3 text-sm text-muted">
+            <span className="truncate">{member.email}</span>
+            <button className="shrink-0 text-accent" onClick={logout}>Sign out</button>
+          </div>
+        )}
         <ProjectStep onPick={(p) => setSession({ projectId: p.id })} onCreated={refresh} />
       </AuthShell>
     );
@@ -87,7 +102,7 @@ function AuthShell({
   onBack,
   children,
 }: {
-  step: number;
+  step?: number;
   title: string;
   subtitle: string;
   onBack?: () => void;
@@ -107,6 +122,7 @@ function AuthShell({
           <ThemePicker />
         </div>
 
+        {step && <>
         <div className="mb-1 flex items-center gap-2">
           {[1, 2, 3].map((s) => (
             <span
@@ -116,6 +132,7 @@ function AuthShell({
           ))}
         </div>
         <p className="mb-5 text-[11px] uppercase tracking-widest text-muted">Step {step} of 3</p>
+        </>}
 
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
         <p className="mt-1.5 text-sm text-ink">{subtitle}</p>
@@ -210,14 +227,14 @@ function CreateRow({
 
 function TeamStep({ onPick }: { onPick: (t: Team) => void }) {
   const [teams, setTeams] = useState<Team[]>([]);
-  const load = useCallback(async () => {
-    const res = await fetch("/api/teams");
-    const data = await res.json();
-    setTeams(data.teams ?? []);
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/teams", { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setTeams(data.teams ?? []))
+      .catch(() => { if (!controller.signal.aborted) setTeams([]); });
+    return () => controller.abort();
+  }, []);
 
   return (
     <>
@@ -245,14 +262,14 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
   const [name, setName] = useState("");
   const [role, setRole] = useState("Engineer");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/teams/${team.id}/members`);
-    const data = await res.json();
-    setMembers(data.members ?? []);
-  }, [team.id]);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch(`/api/teams/${team.id}/members`, { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setMembers(data.members ?? []))
+      .catch(() => { if (!controller.signal.aborted) setMembers([]); });
+    return () => controller.abort();
+  }, [team.id]);
 
   const isFirst = members.length === 0;
 
@@ -328,14 +345,14 @@ function ProjectStep({
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingSample, setLoadingSample] = useState(false);
-  const load = useCallback(async () => {
-    const res = await fetch("/api/projects");
-    const data = await res.json();
-    setProjects(data.projects ?? []);
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/projects", { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setProjects(data.projects ?? []))
+      .catch(() => { if (!controller.signal.aborted) setProjects([]); });
+    return () => controller.abort();
+  }, []);
 
   async function loadSample() {
     if (loadingSample) return;

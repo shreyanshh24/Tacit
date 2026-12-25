@@ -1,3 +1,4 @@
+import { canAccessActivity } from "@/lib/activityAccess";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSession } from "@/lib/session";
@@ -10,6 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!await canAccessActivity(Number(id))) return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   const db = getDb();
   const comments = db
     .prepare(
@@ -28,6 +30,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!await canAccessActivity(Number(id))) return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   const activityId = Number(id);
   const session = await getSession();
   if (!session.memberId) {

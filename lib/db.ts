@@ -48,6 +48,34 @@ function applyMigrations(db: Database.Database) {
   ensureColumn(db, "projects", "jira_token", "TEXT");
   ensureColumn(db, "members", "role", "TEXT");
   db.exec(`
+    CREATE TABLE IF NOT EXISTS google_accounts (
+      subject TEXT PRIMARY KEY NOT NULL,
+      member_id INTEGER UNIQUE NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      verified_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS github_accounts (
+      member_id INTEGER PRIMARY KEY REFERENCES google_accounts(member_id) ON DELETE CASCADE,
+      github_id INTEGER NOT NULL UNIQUE, login TEXT NOT NULL, encrypted TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS github_projects (
+      project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES github_accounts(member_id) ON DELETE CASCADE,
+      repository_id INTEGER NOT NULL, repo TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS github_attempts (
+      state_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL, member_id INTEGER NOT NULL,
+      project_id INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token_hash TEXT PRIMARY KEY NOT NULL,
+      member_id INTEGER NOT NULL REFERENCES google_accounts(member_id) ON DELETE CASCADE,
+      project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS session_expiry ON auth_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS login_challenges (
+      browser_hash TEXT PRIMARY KEY NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS activity_tags (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       activity_id INTEGER NOT NULL,
@@ -119,6 +147,41 @@ function applyMigrations(db: Database.Database) {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS test_outcomes (
+      run_id INTEGER PRIMARY KEY,
+      project_id INTEGER NOT NULL,
+      ticket TEXT NOT NULL,
+      branch TEXT NOT NULL,
+      repo TEXT NOT NULL,
+      command TEXT NOT NULL,
+      verdict TEXT NOT NULL CHECK(verdict IN ('pass', 'fail')),
+      assertions TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+      reviewed_by INTEGER,
+      reviewed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS test_outcomes_by_ticket ON test_outcomes(project_id,status,ticket,run_id);
+    CREATE TABLE IF NOT EXISTS scrum_evidence (
+      run_id INTEGER PRIMARY KEY,
+      filename TEXT NOT NULL,
+      transcript TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS scrum_proposals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id INTEGER NOT NULL,
+      run_id INTEGER NOT NULL REFERENCES scrum_evidence(run_id),
+      fingerprint TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+      reviewed_by INTEGER,
+      reviewed_at TEXT,
+      decision_id INTEGER,
+      UNIQUE(project_id, fingerprint)
+    );
+    CREATE INDEX IF NOT EXISTS scrum_pending ON scrum_proposals(project_id,status,id);
+
     CREATE TABLE IF NOT EXISTS agent_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       agent_id INTEGER NOT NULL,
@@ -134,6 +197,7 @@ function applyMigrations(db: Database.Database) {
     );
   `);
   // Live structured test results for the Tester agent (rendered as pass/fail cards).
+  ensureColumn(db, "agent_runs", "github_repo", "TEXT");
   ensureColumn(db, "agent_runs", "tests_json", "TEXT");
   // Live structured progress cards for the Scrum + PR-Security agents.
   ensureColumn(db, "agent_runs", "steps_json", "TEXT");
@@ -382,7 +446,7 @@ export interface ChatMessageRow {
   created_at: string;
 }
 
-export type AgentType = "scrum" | "tester" | "pr_security";
+export type AgentType = "scrum" | "tester" | "pr_security" | "pr_quality";
 
 export interface AgentRow {
   id: number;

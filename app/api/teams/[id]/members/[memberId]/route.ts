@@ -1,3 +1,4 @@
+import { demoMode } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getDb, MemberRow } from "@/lib/db";
 import { getSession, writeSession } from "@/lib/session";
@@ -9,6 +10,7 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string; memberId: string }> }
 ) {
+  if (!demoMode()) return NextResponse.json({ error: "Demo only." }, { status: 403 });
   const { memberId } = await params;
   const targetId = Number(memberId);
   const db = getDb();

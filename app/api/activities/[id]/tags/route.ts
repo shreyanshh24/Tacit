@@ -1,3 +1,4 @@
+import { canAccessActivity } from "@/lib/activityAccess";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSession } from "@/lib/session";
@@ -10,6 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!await canAccessActivity(Number(id))) return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   const db = getDb();
   const tags = db
     .prepare(
@@ -26,13 +28,15 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!await canAccessActivity(Number(id))) return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   const activityId = Number(id);
   const session = await getSession();
   if (!session.memberId) {
     return NextResponse.json({ error: "Sign in to tag members." }, { status: 401 });
   }
   const { memberId } = await req.json();
-  if (!memberId) return NextResponse.json({ error: "memberId required" }, { status: 400 });
+  if (!getDb().prepare("SELECT 1 FROM members WHERE id=? AND team_id=?").get(Number(memberId),session.teamId))
+    return NextResponse.json({ error: "Unknown team member." }, { status: 400 });
 
   const db = getDb();
   db.prepare(
@@ -54,6 +58,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!await canAccessActivity(Number(id))) return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   const activityId = Number(id);
   const { memberId } = await req.json();
   const db = getDb();

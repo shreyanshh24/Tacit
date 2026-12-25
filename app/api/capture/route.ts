@@ -13,18 +13,10 @@ export const maxDuration = 120;
 export async function GET() {
   try {
     const session = await getSession();
+    if (!session.projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
     const db = getDb();
-    const rows = (
-      session.projectId
-        ? db
-            .prepare(
-              "SELECT * FROM documents WHERE source = 'upload' AND (project_id = ? OR project_id IS NULL) ORDER BY id DESC"
-            )
-            .all(session.projectId)
-        : db
-            .prepare("SELECT * FROM documents WHERE source = 'upload' ORDER BY id DESC")
-            .all()
-    ) as DocumentRow[];
+    const rows = db.prepare("SELECT * FROM documents WHERE source = 'upload' AND project_id = ? ORDER BY id DESC")
+      .all(session.projectId) as DocumentRow[];
 
     const memberName = db.prepare("SELECT name FROM members WHERE id = ?");
     const captures = rows.map((r) => ({
@@ -59,6 +51,7 @@ export async function POST(req: Request) {
     }
 
     const session = await getSession();
+    if (!session.projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
     const db = getDb();
 
     const memberName = session.memberId

@@ -1,3 +1,4 @@
+import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateJSON, friendlyGeminiError } from "@/lib/gemini";
@@ -18,6 +19,7 @@ interface Assumption {
 const riskRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
 export async function POST(req: Request) {
+  if (!(await getSession()).projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
   try {
     const { title, plan } = await req.json();
     if (!plan || typeof plan !== "string") {
