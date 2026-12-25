@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import TestOutcomes from "@/components/TestOutcomes";
+import ScrumProposals from "@/components/ScrumProposals";
 import SourceReview from "@/components/SourceReview";
 import DecisionSources from "@/components/DecisionSources";
 import type { HistoryFlag } from "@/lib/sourceAudit";
@@ -99,6 +101,9 @@ export default function DecisionsPage() {
           What the project decided, why, and how it turned out.
         </p>
       </header>
+
+      <ScrumProposals reload={load} />
+      <TestOutcomes />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <button
