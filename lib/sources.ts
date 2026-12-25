@@ -6,33 +6,11 @@ import crypto from "crypto";
 import { getDb } from "./db";
 import { embed } from "./embeddings";
 import { stripTranscript } from "./transcripts";
-import { listRepoFiles, getFileContent } from "./github";
+import { repositoryForProject } from "./projectRepository";
+import { inProject } from "./githubAccount";
+import { listRepoFiles, getFileContent, validateRepository } from "./github";
 
 const DATA_DIR = path.join(process.cwd(), "data");
-
-/** Server-owned repository bindings. Project members cannot bind a repo via the API. */
-function repositoryForProject(projectId: number): string | undefined {
-  const raw = process.env.TACIT_SOURCE_REPOSITORIES?.trim();
-  if (!raw) return;
-  const bindings: unknown = JSON.parse(raw);
-  if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)) {
-    throw new Error("TACIT_SOURCE_REPOSITORIES must map project IDs to owner/repo names.");
-  }
-  const assigned = new Set<string>();
-  let repo: string | undefined;
-  for (const [key, value] of Object.entries(bindings)) {
-    if (!/^[1-9]\d*$/.test(key) ||
-        typeof value !== "string" || !/^[a-z\d](?:[a-z\d-]*[a-z\d])?\/[a-z\d_.-]+$/i.test(value) ||
-        [".", ".."].includes(value.split("/")[1])) {
-      throw new Error("TACIT_SOURCE_REPOSITORIES contains an invalid project ID or repository name.");
-    }
-    const normalized = value.toLowerCase();
-    if (assigned.has(normalized)) throw new Error("A sync repository must belong to only one project.");
-    assigned.add(normalized);
-    if (key === String(projectId)) repo = normalized;
-  }
-  return repo;
-}
 
 export interface SyncResult {
   docs: number;
@@ -149,7 +127,10 @@ export async function syncSources(projectId: number): Promise<SyncResult> {
     .all(projectId) as SyncedDocument[];
   const repo = repositoryForProject(projectId);
   const local = localInventory(projectId);
-  const remote = repo ? await repoInventory(repo) : null;
+  const remote = repo ? await inProject(projectId, repo, async () => {
+    await validateRepository(repo);
+    return repoInventory(repo);
+  }) : null;
   const localPaths = new Set(local.candidates.map((doc) => doc.source_id));
   function presence({ source, source_id: sourceId }: SyncedDocument): "present" | "missing" | "unknown" {
     if (source === "docs") {

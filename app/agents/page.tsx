@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AgentType,
@@ -36,14 +36,23 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
 
-  const load = useCallback(async () => {
-    const r = await fetch("/api/agents").then((x) => x.json());
-    setAgents(r.agents ?? []);
-    setLoading(false);
-  }, []);
+  const [revision, setRevision] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/agents", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setAgents(data.agents ?? []);
+          setLoadFailed(false);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
@@ -70,7 +79,7 @@ export default function AgentsPage() {
           onCreated={(newId) => {
             setShowNew(false);
             if (newId) router.push(`/agents/${newId}`);
-            else load();
+            else setRevision(n => n + 1);
           }}
         />
       )}
@@ -78,6 +87,8 @@ export default function AgentsPage() {
       <div className="mt-6 space-y-3">
         {loading ? (
           <p className="text-sm text-muted">Loading…</p>
+        ) : loadFailed ? (
+          <button onClick={() => setRevision(n => n + 1)}>Could not load agents. Retry</button>
         ) : agents.length === 0 ? (
           <p className="text-sm text-muted">No agents yet. Create one to get started.</p>
         ) : (
@@ -88,7 +99,7 @@ export default function AgentsPage() {
               onOpen={() => router.push(`/agents/${a.id}`)}
               onRun={() =>
                 router.push(
-                  a.type === "scrum" ? `/agents/${a.id}` : `/agents/${a.id}?run=1`
+                  a.type === "scrum" || a.type === "pr_quality" ? `/agents/${a.id}` : `/agents/${a.id}?run=1`
                 )
               }
             />
@@ -145,7 +156,7 @@ function AgentCard({
           onClick={onRun}
           className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-xs text-foreground hover:bg-hover"
         >
-          {agent.type === "scrum" ? "Open" : "Run now"}
+          {agent.type === "scrum" || agent.type === "pr_quality" ? "Open" : "Run now"}
         </button>
       </div>
 
@@ -175,23 +186,46 @@ function AgentCard({
 function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   const [type, setType] = useState<AgentType>("tester");
   const [saving, setSaving] = useState(false);
-  const [ticketKey, setTicketKey] = useState("CRM360-22");
-  const [branch, setBranch] = useState("feature/contacts-api");
+  const [ticketKey, setTicketKey] = useState("");
+  const [branch, setBranch] = useState("");
   const [baseBranch, setBaseBranch] = useState("main");
   const [cron, setCron] = useState("0 9 * * *");
   const [folder, setFolder] = useState("data/crm360/01_Meeting_Transcripts");
   const [branches, setBranches] = useState<string[]>([]);
+  const [branchError, setBranchError] = useState(false);
+  const [pulls, setPulls] = useState<{repo:string; prs:{number:number; title:string; baseRefName:string}[]}>();
+  const [prNumber, setPrNumber] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (type !== "pr_quality") return;
+    const controller = new AbortController();
+    fetch("/api/github/prs", {cache:"no-store", signal:controller.signal})
+      .then(r => r.json())
+      .then(data => {
+        if (!Array.isArray(data.prs) || !data.repo) throw new Error();
+        if (!controller.signal.aborted) setPulls(data);
+      })
+      .catch(() => { if (!controller.signal.aborted) setError("Cannot load pull requests. Check GitHub access in Settings."); });
+    return () => controller.abort();
+  }, [type]);
 
   useEffect(() => {
     fetch("/api/github/branches")
       .then((r) => r.json())
-      .then((d) => setBranches(d.branches ?? []));
+      .then((d) => {
+        if (!Array.isArray(d.branches)) throw new Error();
+        setBranches(d.branches);
+      })
+      .catch(() => setBranchError(true));
   }, []);
 
   async function create() {
     setSaving(true);
     const config: Record<string, unknown> =
-      type === "tester"
+      type === "pr_quality"
+        ? {repo:pulls?.repo, prNumber:Number(prNumber)}
+        : type === "tester"
         ? { branch, ticketKey }
         : type === "pr_security"
           ? { baseBranch }
@@ -204,16 +238,20 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
       body: JSON.stringify(body),
     }).then((x) => x.json());
     setSaving(false);
+    if (r?.error) { setError(r.error); return; }
     onCreated(r?.id);
   }
 
   return (
     <div className="mt-4 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Agent type">
-        {(["tester", "pr_security", "scrum"] as AgentType[]).map((t) => (
+        {(["tester", "pr_quality", "pr_security", "scrum"] as AgentType[]).map((t) => (
           <button
             key={t}
-            onClick={() => setType(t)}
+            onClick={() => {
+              if (type === t) return;
+              setType(t); setError(""); setPulls(undefined); setPrNumber("");
+            }}
             aria-pressed={type === t}
             className={`rounded-lg border px-3 py-1.5 text-xs ${
               type === t
@@ -234,18 +272,28 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
       </datalist>
 
       <div className="mt-3 space-y-2">
+        {error && <p role="alert" className="text-sm text-muted">{error}</p>}
+        {type === "pr_quality" && !error && (!pulls ? <p>Loading open pull requests…</p> :
+          <Field label={`Open pull request · ${pulls.repo}`}>
+            <select className={inputCls} value={prNumber} onChange={e => setPrNumber(e.target.value)}>
+              <option value="">{pulls.prs.length ? "Select a pull request" : "No open pull requests"}</option>
+              {pulls.prs.map(pr => <option value={pr.number} key={pr.number}>#{pr.number} {pr.title} → {pr.baseRefName}</option>)}
+            </select>
+          </Field>)}
+        {branchError && <p role="alert" className="text-sm text-muted">Could not load branches. Check GitHub access in Settings.</p>}
         {type === "tester" && (
           <>
             <Field label="Branch">
               <input
                 list="repo-branches"
                 value={branch}
+                placeholder="Select or enter a branch"
                 onChange={(e) => setBranch(e.target.value)}
                 className={inputCls}
               />
             </Field>
             <Field label="Jira ticket">
-              <input value={ticketKey} onChange={(e) => setTicketKey(e.target.value)} className={inputCls} />
+              <input value={ticketKey} placeholder="Enter a ticket key" onChange={(e) => setTicketKey(e.target.value)} className={inputCls} />
             </Field>
           </>
         )}
@@ -284,7 +332,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
 
       <button
         onClick={create}
-        disabled={saving}
+        disabled={saving || (type === "tester" && (!branch.trim() || !ticketKey.trim())) || (type === "pr_quality" && !prNumber)}
         className="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
       >
         {saving ? "Creating…" : "Create agent"}

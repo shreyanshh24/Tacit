@@ -4,14 +4,16 @@
 // only reviewed once per agent. Boots once on server startup via instrumentation.
 
 import { getDb, AgentRow } from "../db";
-import { listOpenPRs } from "../github";
+import { repositoryForProject } from "../projectRepository";
+import { inProject } from "../githubAccount";
+import { listOpenPRs, validateRepository } from "../github";
 import { startAgentRun } from "./runner";
 
 const POLL_MS = 20_000;
 
 interface WatcherState {
   started: boolean;
-  seen: Set<string>; // `${agentId}:${prNumber}` fast-path de-dupe
+  seen: Set<string>; // `agent:repo:pr` fast-path de-dupe
 }
 
 const g = globalThis as unknown as { __tacitWatcher?: WatcherState };
@@ -23,40 +25,49 @@ export function initWatcher(): void {
   if (state.started) return;
   state.started = true;
   setInterval(() => {
-    tick().catch((e) => console.error("[tacit] PR watcher tick failed", e));
+    pollProjectPRs().catch((e) => console.error("[tacit] PR watcher tick failed", e));
   }, POLL_MS);
   console.log("[tacit] PR watcher started");
 }
 
-async function tick(): Promise<void> {
+export async function pollProjectPRs(start = startAgentRun): Promise<void> {
   const db = getDb();
   const agents = db
     .prepare("SELECT * FROM agents WHERE type = 'pr_security' AND enabled = 1")
     .all() as AgentRow[];
   if (!agents.length) return;
 
-  let prs;
-  try {
-    prs = await listOpenPRs();
-  } catch {
-    return; // gh not ready / offline — try again next tick
-  }
-
+  const listings = new Map<string, Awaited<ReturnType<typeof listOpenPRs>>>();
   for (const a of agents) {
+    const repo = repositoryForProject(a.project_id);
+    if (!repo || !a.project_id) continue;
+    const key = a.project_id + ":" + repo;
+    if (!listings.has(key)) {
+      try {
+        listings.set(key, await inProject(a.project_id,repo,async () => {
+          await validateRepository(repo);
+          return listOpenPRs(repo);
+        }));
+      } catch {
+        // One offline repository must not block other projects.
+        listings.set(key, []);
+      }
+    }
+    const prs = listings.get(key)!;
     const cfg = a.config ? JSON.parse(a.config) : {};
     const base = String(cfg.baseBranch || cfg.branch || "main").trim();
     const matching = prs.filter((p) => (p.baseRefName || "") === base);
 
     for (const pr of matching) {
-      const dedup = `${a.id}:${pr.number}`;
+      const dedup = `${a.id}:${repo}:${pr.number}`;
       if (state.seen.has(dedup)) continue;
 
       // Durable de-dupe: already reviewed this PR?
       const existing = db
         .prepare(
-          "SELECT id FROM agent_runs WHERE agent_id = ? AND pr_ref = ? LIMIT 1"
+          "SELECT id FROM agent_runs WHERE agent_id = ? AND github_repo = ? AND pr_ref = ? LIMIT 1"
         )
-        .get(a.id, String(pr.number));
+        .get(a.id, repo, String(pr.number));
       if (existing) {
         state.seen.add(dedup);
         continue;
@@ -74,7 +85,7 @@ async function tick(): Promise<void> {
       console.log(
         `[tacit] PR #${pr.number} targets "${base}" — triggering pr_security agent ${a.id}`
       );
-      startAgentRun(a.id, "schedule", { prNumber: pr.number });
+      start(a.id, "schedule", { prNumber: pr.number });
     }
   }
 }

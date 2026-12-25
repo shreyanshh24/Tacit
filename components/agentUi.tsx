@@ -2,17 +2,19 @@
 
 import { useEffect, useRef } from "react";
 
-export type AgentType = "scrum" | "tester" | "pr_security";
+export type AgentType = "scrum" | "tester" | "pr_security" | "pr_quality";
 
 export const TYPE_LABEL: Record<AgentType, string> = {
   scrum: "Daily Scrum",
   tester: "Ticket Tester",
   pr_security: "PR Security Review",
+  pr_quality: "PR Quality",
 };
 
 export const TYPE_DESC: Record<AgentType, string> = {
+  pr_quality: "Review a PR and post feedback on GitHub. With Antigravity, Tacit can run selected tests locally on a trusted commit.",
   scrum:
-    "Reads a standup transcript, posts a progress update to every Jira ticket mentioned, and logs any decisions it captures to the project's Decisions.",
+    "Reads a standup transcript, posts a progress update to every Jira ticket mentioned, and proposes decisions for human approval.",
   tester:
     "Clones a branch, generates and runs the ticket's tests, and posts a pass/fail verdict to Jira.",
   pr_security:
@@ -35,6 +37,8 @@ export interface RunResult {
   }[];
   updates?: { ticketKey?: string; summary?: string; comment?: string }[];
   decisionsRecorded?: number;
+  decisionsProposed?: number;
+  testOutcomeProposed?: boolean;
 }
 
 export type Tone = "green" | "red" | "amber" | "blue" | "gray";
@@ -353,6 +357,16 @@ export function ResultView({
         </ul>
       )}
 
+      {res.testOutcomeProposed ? (
+        <a className="text-xs text-accent underline" href="/decisions#test-outcomes">
+          Test report submitted · View test outcomes
+        </a>
+      ) : null}
+      {res.decisionsProposed ? (
+        <a className="text-xs text-accent underline" href="/decisions">
+          Proposed {res.decisionsProposed} for review in Decisions
+        </a>
+      ) : null}
       {res.decisionsRecorded ? (
         <p className="text-[12px] text-info">
           🗂 Recorded {res.decisionsRecorded} decision

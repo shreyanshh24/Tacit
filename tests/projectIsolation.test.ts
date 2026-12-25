@@ -8,6 +8,8 @@ import { openSqliteFixture } from "./sqliteFixture";
 const owner = { teamId: 1, memberId: 10, projectId: 100 };
 const jiraToken = "fixture-only-jira-token";
 let cookie: string | undefined;
+process.env.TACIT_DEMO_MODE = "true";
+delete process.env.GOOGLE_CLIENT_ID;
 mock.module("next/headers", {
   namedExports: {
     cookies: async () => ({

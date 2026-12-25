@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb, AgentRow, AgentRunRow } from "@/lib/db";
 import { getSession } from "@/lib/session";
+import { repositoryForProject } from "@/lib/projectRepository";
 import { scheduleAgent, initScheduler } from "@/lib/agents/scheduler";
 
 export const runtime = "nodejs";
@@ -52,8 +53,15 @@ export async function POST(req: Request) {
   }
   const body = await req.json();
   const type = String(body?.type || "");
-  if (!["scrum", "tester", "pr_security"].includes(type)) {
+  if (!["scrum", "tester", "pr_security", "pr_quality"].includes(type)) {
     return NextResponse.json({ error: "Invalid agent type" }, { status: 400 });
+  }
+  if (type === "pr_quality") {
+    const repo = repositoryForProject(session.projectId);
+    const prNumber = body.config?.prNumber;
+    if (!repo || body.config?.repo !== repo || !Number.isSafeInteger(prNumber) || prNumber < 1 || body.schedule_cron)
+      return NextResponse.json({error:"Select an open PR from this project."}, {status:400});
+    body.config = {repo, prNumber};
   }
   const db = getDb();
   const res = db
@@ -74,6 +82,7 @@ export async function POST(req: Request) {
 }
 
 function defaultName(type: string): string {
+  if (type === "pr_quality") return "PR Quality";
   return type === "scrum"
     ? "Daily Scrum"
     : type === "tester"

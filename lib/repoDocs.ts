@@ -4,7 +4,9 @@
 // the branch (branch-specific), then keyword-relevant ones.
 
 import { generateJSON, FAST_MODEL } from "./llm";
-import { listBranches, listRepoFiles, getFileContent, DEFAULT_REPO } from "./github";
+import { listBranches, listRepoFiles, getFileContent, validateRepository } from "./github";
+import { repositoryForProject } from "./projectRepository";
+import { inProject } from "./githubAccount";
 import type { RetrievedDoc } from "./retrieval";
 
 const DOC_RE = /^docs\/.*\.md$/i;
@@ -17,9 +19,9 @@ function tokens(s: string): string[] {
  * Decide which branch (if any) a question is about. Cheap pre-filter on branch
  * keywords, then a fast-model classification. Returns null for main/none.
  */
-export async function detectBranch(question: string): Promise<string | null> {
-  if (!DEFAULT_REPO) return null;
-  const branches = (await listBranches()).filter((b) => b && b !== "main");
+async function detectBranch(question: string, repo: string): Promise<string | null> {
+  await validateRepository(repo);
+  const branches = (await listBranches(repo).catch(() => [])).filter((b) => b && b !== "main");
   if (!branches.length) return null;
 
   // Only pay for the LLM call if the question mentions a branch keyword.
@@ -50,14 +52,15 @@ Return JSON only: {"branch":"<one of the branches or main>"}`,
  * Fetch up to k docs from a branch as retrieval chunks. New-on-branch files
  * first, then keyword-relevant ones.
  */
-export async function fetchBranchDocs(
+async function fetchBranchDocs(
+  repo: string,
   branch: string,
   query: string,
   k = 4
 ): Promise<RetrievedDoc[]> {
   const [mainFiles, branchFiles] = await Promise.all([
-    listRepoFiles("main"),
-    listRepoFiles(branch),
+    listRepoFiles("main", repo),
+    listRepoFiles(branch, repo),
   ]);
   const branchDocs = branchFiles.filter((f) => DOC_RE.test(f));
   if (!branchDocs.length) return [];
@@ -77,7 +80,7 @@ export async function fetchBranchDocs(
 
   const out: RetrievedDoc[] = [];
   for (const p of ranked) {
-    const content = await getFileContent(p, branch);
+    const content = await getFileContent(p, branch, repo);
     if (!content) continue;
     out.push({
       id: -1,
@@ -96,8 +99,12 @@ export async function fetchBranchDocs(
 }
 
 /** Orchestrate detect + fetch. Returns [] when no branch is relevant. */
-export async function getBranchDocChunks(question: string): Promise<RetrievedDoc[]> {
-  const branch = await detectBranch(question);
-  if (!branch) return [];
-  return fetchBranchDocs(branch, question);
+export async function getBranchDocChunks(question: string, projectId: number): Promise<RetrievedDoc[]> {
+  const repo = repositoryForProject(projectId);
+  if (!repo) return [];
+  return inProject(projectId, repo, async () => {
+    const branch = await detectBranch(question, repo);
+    if (!branch) return [];
+    return fetchBranchDocs(repo, branch, question);
+  });
 }

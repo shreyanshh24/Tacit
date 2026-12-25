@@ -1,23 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ProjectRepository from "@/components/ProjectRepository";
 import { useSession, Member } from "@/components/SessionProvider";
 
 export default function SettingsPage() {
-  const { team, member, project, isOwner, refresh } = useSession();
+  const { team, member, project, isOwner, demo, refresh } = useSession();
   const [members, setMembers] = useState<Member[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const isAdmin = member?.role === "Admin";
 
-  const loadMembers = useCallback(async () => {
+  const loadMembers = useCallback(async (signal?: AbortSignal) => {
     if (!team) return;
-    const res = await fetch(`/api/teams/${team.id}/members`);
+    const res = await fetch(`/api/teams/${team.id}/members`, {signal});
     const data = await res.json();
-    setMembers(data.members ?? []);
+    return data.members ?? [];
   }, [team]);
 
   useEffect(() => {
-    loadMembers();
+    const controller = new AbortController();
+    loadMembers(controller.signal).then(rows => {
+      if (!controller.signal.aborted) setMembers(rows ?? []);
+    }).catch(() => { if (!controller.signal.aborted) setMembers([]); });
+    return () => controller.abort();
   }, [loadMembers]);
 
   async function deleteMember(m: Member) {
@@ -32,7 +37,7 @@ export default function SettingsPage() {
       if (self) {
         await refresh(); // dropped back to member picker
       } else {
-        await loadMembers();
+        setMembers(await loadMembers() ?? []);
       }
     } finally {
       setBusy(null);
@@ -110,7 +115,7 @@ export default function SettingsPage() {
         <div className="space-y-2">
           {members.map((m) => {
             const self = m.id === member?.id;
-            const canDelete = isAdmin || self;
+            const canDelete = demo && (isAdmin || self);
             return (
               <div
                 key={m.id}
@@ -141,6 +146,8 @@ export default function SettingsPage() {
           })}
         </div>
       </section>
+
+      {project && <ProjectRepository key={project.id} projectId={project.id} demo={demo} owner={isOwner} />}
 
       {/* Knowledge sources */}
       <section className="mb-10 rounded-xl border border-line bg-surface p-5">

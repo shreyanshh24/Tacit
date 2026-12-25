@@ -17,6 +17,8 @@ let extractionCalls: number;
 let extractionPrompts: string[];
 let failEmbedding: boolean;
 
+process.env.TACIT_DEMO_MODE = "true";
+delete process.env.GOOGLE_CLIENT_ID;
 mock.module("next/headers", {
   namedExports: {
     cookies: async () => ({
@@ -52,7 +54,7 @@ stub(require.resolve("../lib/gemini"), {
   },
 });
 stub(require.resolve("../lib/github"), {
-  DEFAULT_REPO: "demo/global",
+  validateRepository: async () => {},
   listRepoFiles: async (_ref: string, repo = "demo/global", options?: { requireComplete: boolean }) => {
     repoCalls.push(repo);
     if (failRepoListing) {

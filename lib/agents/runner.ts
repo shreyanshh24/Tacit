@@ -1,11 +1,12 @@
-// Autonomous agent runner. Spawns `claude -p` with tools inside a prepared repo
+// Autonomous agent runner. Starts a CLI with tools inside a prepared repo
 // working directory, streams the transcript live into agent_runs.log (so the UI
 // can watch it happen), parses the final JSON result, and posts the outcome to
 // Jira / the PR.
 
-import { spawn } from "child_process";
+import { runAgentProvider } from "./provider";
 import { getDb, AgentRow } from "../db";
 import {
+  validateRepository,
   prepareWorkdir,
   cleanupWorkdir,
   getPRDiff,
@@ -13,6 +14,9 @@ import {
   listOpenPRs,
 } from "../github";
 import path from "path";
+import { repositoryForProject } from "../projectRepository";
+import { inProject } from "../githubAccount";
+import { reviewQuality } from "./prQuality";
 import { jiraComment, fetchJiraIssues } from "../jira";
 import {
   latestTranscript,
@@ -22,8 +26,13 @@ import {
 } from "../transcripts";
 import { parseJsonLoose } from "../llm";
 import { scrumPrompt, testerPrompt, prSecurityPrompt } from "./prompts";
+import { queueScrumProposals } from "./scrumProposals";
+import { extractScrumTickets, findScrumDecisionMemory, normalizeScrumTicket } from "./scrumDecisionMemory";
+
+import { jestEvidence, outcomeContext, queueOutcome, type Candidate } from "./testOutcomes";
 
 interface RunOutcome {
+  candidate?: Candidate;
   result: unknown;
   jira_ref: string | null;
   pr_ref: string | null;
@@ -32,7 +41,7 @@ interface RunOutcome {
 /**
  * A single append-only log for a run, persisted to agent_runs.log on every
  * write so the detail page can poll and render the run live. Both the phase
- * markers (from the runner) and the `claude -p` transcript share this buffer,
+ * markers (from the runner) and the CLI transcript share this buffer,
  * so they interleave in the order they actually happened.
  */
 function makeLogger(runId: number) {
@@ -56,7 +65,7 @@ function makeLogger(runId: number) {
       buf += s.endsWith("\n") ? s : s + "\n";
       persist();
     },
-    /** Append without forcing a trailing newline (used by the claude streamer). */
+    /** Append without forcing a trailing newline (used by the CLI streamer). */
     append(s: string) {
       buf += s;
       persist();
@@ -116,6 +125,7 @@ function makeTestTracker(runId: number) {
     );
   };
   return {
+    evidence: jestEvidence(),
     plan(names: unknown[]) {
       for (const raw of names) {
         const name = cleanTestName(
@@ -205,7 +215,6 @@ function makeTestTracker(runId: number) {
     },
   };
 }
-type TestTracker = ReturnType<typeof makeTestTracker>;
 
 type StepStatus = "running" | "done" | "fail" | "skipped" | "info";
 interface StepCard {
@@ -242,7 +251,7 @@ function makeStepTracker(runId: number) {
     },
   };
 }
-type StepTracker = ReturnType<typeof makeStepTracker>;
+
 
 /** Load an agent and merge any per-run overrides into its stored config. */
 function loadAgentAndConfig(
@@ -286,15 +295,16 @@ async function doRun(
   const log = makeLogger(runId);
   try {
     const outcome = await execute(agent, config, log, runId);
-    log.phase("Done");
-    db.prepare(
-      "UPDATE agent_runs SET status = 'done', finished_at = datetime('now'), result = ?, jira_ref = ?, pr_ref = ? WHERE id = ?"
-    ).run(
-      JSON.stringify(outcome.result),
-      outcome.jira_ref,
-      outcome.pr_ref,
-      runId
-    );
+    db.transaction(() => {
+      if (outcome.candidate && agent.project_id != null) {
+        queueOutcome(db, agent.project_id, runId, outcome.candidate);
+        log.line("Test evidence awaiting approval in Decisions.");
+      }
+      log.phase("Done");
+      db.prepare(
+        "UPDATE agent_runs SET status = 'done', finished_at = datetime('now'), result = ?, jira_ref = ?, pr_ref = ? WHERE id = ?"
+      ).run(JSON.stringify(outcome.result), outcome.jira_ref, outcome.pr_ref, runId);
+    })();
   } catch (e) {
     const msg = String((e as Error).message ?? e);
     log.phase(`Failed: ${msg}`);
@@ -336,83 +346,13 @@ export function startAgentRun(
   return runId;
 }
 
-/** Pull Jira-style ticket keys (e.g. CRM360-22) out of free text, de-duped. */
-function extractTicketKeys(text: string): string[] {
-  const matches = text.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [];
-  return Array.from(new Set(matches));
-}
-
-interface ExtractedDecision {
-  title?: string;
-  decision?: string;
-  reasoning?: string;
-  outcome?: string;
-  ticketKeys?: string[];
-  alternatives?: unknown[];
-  people?: unknown[];
-}
-
-/**
- * Write standup-captured decisions into the project's decision log — the same
- * table the Chat "decisions" mode and the Decisions view read from. Additive and
- * de-duped by title within the project, so re-running a standup won't pile up.
- */
-function recordDecisions(
-  decisions: ExtractedDecision[],
-  projectId: number | null,
-  transcriptName: string,
-  log: RunLogger,
-  steps?: StepTracker
-): number {
-  const valid = decisions.filter(
-    (d) => String(d?.title || "").trim() && String(d?.decision || "").trim()
-  );
-  if (!valid.length || projectId == null) return 0;
-
-  log.phase(`Recording ${valid.length} decision(s) to the project log`);
-  const db = getDb();
-  const exists = db.prepare(
-    "SELECT 1 FROM decisions WHERE project_id = ? AND title = ? LIMIT 1"
-  );
-  const insert = db.prepare(
-    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids, project_id)
-     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids, @project_id)`
-  );
-  const today = new Date().toISOString().slice(0, 10);
-
-  let count = 0;
-  for (const d of valid) {
-    const title = String(d.title).trim();
-    if (exists.get(projectId, title)) {
-      log.line(`  • already logged: ${title}`);
-      continue;
-    }
-    const srcIds =
-      Array.isArray(d.ticketKeys) && d.ticketKeys.length
-        ? d.ticketKeys.map((k) => String(k).toUpperCase())
-        : [transcriptName];
-    insert.run({
-      title,
-      decision: String(d.decision).trim(),
-      reasoning: String(d.reasoning || "").trim(),
-      alternatives: JSON.stringify(Array.isArray(d.alternatives) ? d.alternatives : []),
-      people: JSON.stringify(Array.isArray(d.people) ? d.people : []),
-      outcome: String(d.outcome || "active"),
-      ts: today,
-      source_ids: JSON.stringify(srcIds),
-      project_id: projectId,
-    });
-    count++;
-    log.line(`  🗂 recorded decision: ${title}`);
-    steps?.set({
-      id: `decision:${title}`,
-      label: `🗂 ${title}`,
-      status: "done",
-      detail: "Logged to the project's Decisions",
-      tone: "blue",
-    });
+function loadDecisionContext(agent: AgentRow, keys: string[], log: RunLogger) {
+  if (agent.project_id == null || !keys.length) return [];
+  const decisions = findScrumDecisionMemory(getDb(), agent.project_id, keys);
+  if (decisions.length) {
+    log.line(`Loaded ${decisions.length} saved project decision(s) for context.`);
   }
-  return count;
+  return decisions;
 }
 
 async function execute(
@@ -422,6 +362,21 @@ async function execute(
   log: RunLogger,
   runId: number
 ): Promise<RunOutcome> {
+  const repo = repositoryForProject(agent.project_id);
+  if (!repo || !agent.project_id) throw new Error("No GitHub repository assigned. Check project Settings.");
+  return inProject(agent.project_id, repo, () => executeInRepository(agent, config, log, runId, repo));
+}
+
+async function executeInRepository(
+  agent: AgentRow,
+  config: Parameters<typeof execute>[1],
+  log: RunLogger,
+  runId: number,
+  repo: string
+): Promise<RunOutcome> {
+  getDb().prepare("UPDATE agent_runs SET github_repo=? WHERE id=?").run(repo, runId);
+  await validateRepository(repo);
+  log.line(`GitHub repository: ${repo}`);
   switch (agent.type) {
     case "scrum": {
       // Folder-watch model: the agent is bound to a folder; a run processes one
@@ -441,7 +396,7 @@ async function execute(
       log.phase(`Reading standup transcript "${t.name}"`);
 
       // Token filter: only touch tickets actually mentioned in the transcript.
-      const keys = extractTicketKeys(t.text);
+      const keys = extractScrumTickets(t.text);
       if (!keys.length)
         throw new Error(
           "No ticket keys (e.g. CRM360-12) mentioned in the transcript."
@@ -449,6 +404,8 @@ async function execute(
       log.line(`Detected ${keys.length} ticket(s): ${keys.join(", ")}`);
       for (const k of keys)
         steps.set({ id: k, label: k, status: "running", detail: "analyzing…" });
+
+      const savedDecisions = loadDecisionContext(agent, keys, log);
 
       // Fetch just those tickets for grounding context (not the whole board).
       const projectKey =
@@ -468,15 +425,16 @@ async function execute(
         log.line("  (couldn't reach Jira for ticket context; using keys only)");
       }
 
-      const workdir = await prepareWorkdir(config.branch || "main");
+      const workdir = await prepareWorkdir(config.branch || "main", repo);
       try {
         log.phase("Cross-checking the standup against the repo");
-        const prompt = scrumPrompt({
+        const prompt = outcomeContext(getDb(), agent.project_id, keys) + scrumPrompt({
           transcript: t.text,
           transcriptName: t.name,
           tickets,
+          savedDecisions,
         });
-        const result = await runClaudeAgent(prompt, workdir, log);
+        const result = await runAgentProvider(prompt, workdir, log);
         const parsed = extractJson(result);
         const updates: { ticketKey?: string; comment?: string }[] = Array.isArray(
           parsed?.updates
@@ -485,10 +443,15 @@ async function execute(
           : [];
         const posted: string[] = [];
         const updatedKeys = new Set<string>();
+        const mentionedKeys = new Set(keys);
         for (const u of updates) {
           const key = String(u?.ticketKey || "").trim().toUpperCase();
           const comment = String(u?.comment || "").trim();
           if (!key || !comment) continue;
+          if (!mentionedKeys.has(key)) {
+            log.line("  Skipped an update for a Jira ticket absent from the transcript.");
+            continue;
+          }
           updatedKeys.add(key);
           log.phase(`Posting update to ${key}`);
           const summary = String(
@@ -508,17 +471,17 @@ async function execute(
           if (!updatedKeys.has(k))
             steps.set({ id: k, label: k, status: "skipped", detail: "No update needed", tone: "gray" });
 
-        // Record any decisions the standup captured into the project decision log.
-        const decisionsRecorded = recordDecisions(
-          Array.isArray(parsed?.decisions) ? parsed.decisions : [],
-          agent.project_id,
-          t.name,
-          log,
-          steps
+        const proposed = agent.project_id == null ? [] : queueScrumProposals(
+          getDb(), agent.project_id, runId, t, keys, parsed?.decisions
         );
-
+        for (const title of proposed) {
+          log.line(`Awaiting human approval: ${title}`);
+          steps.set({ id: `decision:${title}`, label: title, status: "done",
+            detail: "Proposed for review in Decisions", tone: "blue" });
+        }
         const out = structuredResult(parsed, result);
-        if (decisionsRecorded) out.decisionsRecorded = decisionsRecorded;
+        delete out.decisionsRecorded;
+        out.decisionsProposed = proposed.length;
         return {
           result: out,
           jira_ref: posted.join(", ") || null,
@@ -530,7 +493,9 @@ async function execute(
     }
 
     case "tester": {
-      const ticketKey = String(config.ticketKey || "").trim();
+      const inputKey = String(config.ticketKey || "").trim();
+      const normalized = normalizeScrumTicket(inputKey);
+      const ticketKey = normalized ?? inputKey;
       const branch = String(config.branch || "").trim();
       if (!ticketKey || !branch)
         throw new Error("Tester agent needs both branch and ticketKey.");
@@ -546,12 +511,15 @@ async function execute(
         log.line("  (couldn't reach Jira; testing against the ticket key only)");
       }
       log.phase(`Cloning branch ${branch}`);
-      const workdir = await prepareWorkdir(branch);
+      const workdir = await prepareWorkdir(branch, repo);
       const tracker = makeTestTracker(runId);
       try {
         log.phase("Generating and running tests for the ticket");
-        const prompt = testerPrompt({ ticketKey, ticketText, branch });
-        const result = await runClaudeAgent(prompt, workdir, log, tracker);
+        const keys = normalized ? [normalized] : [];
+        const savedDecisions = loadDecisionContext(agent, keys, log);
+        const prompt = outcomeContext(getDb(), agent.project_id, keys) +
+          testerPrompt({ ticketKey, ticketText, branch, savedDecisions });
+        const result = await runAgentProvider(prompt, workdir, log, tracker);
         const parsed = extractJson(result);
         const comment = resolveComment(parsed, result);
         // Resolve any card the agent left hanging, based on the overall verdict.
@@ -562,8 +530,12 @@ async function execute(
           await jiraComment(ticketKey, comment);
           jira_ref = ticketKey;
         }
+        const evidence = tracker.evidence.read(parsed?.verdict);
+        const candidate = normalized && evidence && agent.project_id != null
+          ? { ...evidence, branch, ticket: normalized, repo } : undefined;
         return {
-          result: structuredResult(parsed, result),
+          candidate,
+          result: { ...structuredResult(parsed, result), testOutcomeProposed: Boolean(candidate) },
           jira_ref,
           pr_ref: null,
         };
@@ -572,42 +544,46 @@ async function execute(
       }
     }
 
+    case "pr_quality":
+      return reviewQuality(repo, config, message => log.phase(message));
     case "pr_security": {
       const baseBranch = String(
         config.baseBranch || config.branch || "main"
       ).trim();
       let prNumber = Number(config.prNumber) || 0;
-      let headBranch = "";
 
       log.phase(`Looking for open PRs targeting "${baseBranch}"`);
-      const prs = await listOpenPRs();
+      const prs = await listOpenPRs(repo);
+      let selected = prs.find((pr) => pr.number === prNumber);
       if (!prNumber) {
         const matching = prs.filter((p) => (p.baseRefName || "") === baseBranch);
         if (!matching.length)
           throw new Error(`No open pull request targeting "${baseBranch}".`);
         // Newest PR (highest number) if several target the branch.
-        const chosen = matching.reduce((a, b) => (b.number > a.number ? b : a));
-        prNumber = chosen.number;
-        headBranch = chosen.headRefName;
-        log.line(`Selected PR #${prNumber} — ${chosen.title}`);
+        selected = matching.reduce((a, b) => (b.number > a.number ? b : a));
+        prNumber = selected.number;
+        log.line(`Selected PR #${prNumber} — ${selected.title}`);
       } else {
-        const pr = prs.find((p) => p.number === prNumber);
-        if (pr) headBranch = pr.headRefName;
-        log.line(`Reviewing PR #${prNumber}${pr ? ` — ${pr.title}` : ""}`);
+        log.line(`Reviewing PR #${prNumber}${selected ? ` — ${selected.title}` : ""}`);
       }
 
+      if (!selected?.headRefName) throw new Error("PR not found in the connected repository open PR list.");
+      const headBranch = selected.headRefName;
+      // Only the selected PR can supply keys. Never expand scope from the diff or base branch.
+      const keys = extractScrumTickets(`${selected.title}\n${headBranch}`);
       log.phase(`Fetching the diff for PR #${prNumber}`);
-      const diff = await getPRDiff(prNumber);
-      log.phase(`Cloning PR branch ${headBranch || baseBranch}`);
-      const workdir = await prepareWorkdir(headBranch || baseBranch);
+      const diff = await getPRDiff(prNumber, repo);
+      log.phase(`Cloning PR branch ${headBranch}`);
+      const workdir = await prepareWorkdir(headBranch, repo);
       try {
         log.phase("Reviewing the change for security vulnerabilities");
-        const prompt = prSecurityPrompt({
+        const prompt = outcomeContext(getDb(), agent.project_id, keys) + prSecurityPrompt({
           prNumber,
-          branch: headBranch || baseBranch,
+          branch: headBranch,
+          savedDecisions: loadDecisionContext(agent, keys, log),
           diff,
         });
-        const result = await runClaudeAgent(prompt, workdir, log);
+        const result = await runAgentProvider(prompt, workdir, log, undefined, "claude");
         const parsed = extractJson(result);
 
         // Structured finding cards for the non-technical live view.
@@ -653,7 +629,7 @@ async function execute(
         let pr_ref: string | null = null;
         if (comment) {
           log.phase(`Posting the security review to PR #${prNumber}`);
-          await prComment(prNumber, comment);
+          await prComment(prNumber, comment, repo);
           pr_ref = String(prNumber);
         }
         return {
@@ -669,99 +645,6 @@ async function execute(
     default:
       throw new Error(`Unknown agent type: ${agent.type}`);
   }
-}
-
-/** Spawn claude -p (agentic, tools on) in `cwd`; stream the log live. */
-function runClaudeAgent(
-  prompt: string,
-  cwd: string,
-  log: RunLogger,
-  tracker?: TestTracker
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const args = [
-      "-p",
-      "--output-format",
-      "stream-json",
-      "--verbose",
-      "--dangerously-skip-permissions",
-      "--max-turns",
-      "40",
-    ];
-    const child = spawn(process.env.CLAUDE_BIN || "claude", args, {
-      cwd,
-      env: process.env,
-    });
-
-    let buf = "";
-    let finalResult = "";
-    let stderr = "";
-    const hardTimeout = setTimeout(() => child.kill("SIGKILL"), 280_000);
-
-    function onLine(line: string) {
-      line = line.trim();
-      if (!line) return;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let evt: any;
-      try {
-        evt = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (evt.type === "system" && evt.subtype === "init") {
-        log.line(`▸ claude started · model ${evt.model}`);
-      } else if (evt.type === "assistant" && evt.message?.content) {
-        for (const b of evt.message.content) {
-          if (b.type === "text" && b.text) {
-            log.line(b.text);
-            tracker?.scanText(b.text);
-          } else if (b.type === "tool_use")
-            log.line(`  ⚙ ${b.name}(${JSON.stringify(b.input).slice(0, 140)})`);
-        }
-      } else if (evt.type === "user" && evt.message?.content) {
-        for (const b of evt.message.content) {
-          if (b.type === "tool_result") {
-            const t =
-              typeof b.content === "string"
-                ? b.content
-                : JSON.stringify(b.content);
-            tracker?.scanJest(t);
-            log.line(`    → ${String(t).slice(0, 240).replace(/\n/g, " ")}`);
-          }
-        }
-      } else if (evt.type === "result") {
-        if (evt.result) finalResult = evt.result;
-        if (evt.is_error) log.line(`✖ ${evt.result}`);
-      }
-    }
-
-    child.stdout.on("data", (d) => {
-      buf += d.toString();
-      let idx: number;
-      while ((idx = buf.indexOf("\n")) >= 0) {
-        const l = buf.slice(0, idx);
-        buf = buf.slice(idx + 1);
-        onLine(l);
-      }
-    });
-    child.stderr.on("data", (d) => (stderr += d.toString()));
-    child.on("error", (e) => {
-      clearTimeout(hardTimeout);
-      reject(e);
-    });
-    child.on("close", (code) => {
-      clearTimeout(hardTimeout);
-      if (buf.trim()) onLine(buf);
-      if (code !== 0 && !finalResult) {
-        reject(new Error(`claude exited ${code}: ${stderr.slice(0, 300)}`));
-      } else {
-        resolve(finalResult);
-      }
-    });
-
-    child.stdin.write(prompt);
-    child.stdin.end();
-  });
 }
 
 /**

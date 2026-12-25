@@ -59,11 +59,16 @@ export default function AgentDetailPage() {
   const autoStarted = useRef(false);
 
   const loadAgent = useCallback(async () => {
-    const d = await fetch(`/api/agents/${id}`).then((r) => r.json());
+    const response = await fetch(`/api/agents/${id}`);
+    if (response.status === 404) {
+      router.replace("/agents");
+      return {};
+    }
+    const d = await response.json();
     if (d.agent) setAgent(d.agent);
     if (d.runs) setRuns(d.runs);
     return d;
-  }, [id]);
+  }, [id, router]);
 
   async function deleteAgent() {
     if (!confirm("Delete this agent and all its runs? This cannot be undone.")) return;
@@ -79,7 +84,12 @@ export default function AgentDetailPage() {
       );
       if (d.error) alert("Scan failed: " + d.error);
       else if (!d.queued) alert("No new transcripts found in the watched folder.");
-      await loadAgent();
+      const latest = await loadAgent();
+      // A repository check may finish before the first poll sees a running job.
+      if (d.queued && latest.runs?.length) {
+        setRun(null);
+        setActiveRunId(latest.runs[0].id);
+      }
     } finally {
       setScanning(false);
     }
@@ -107,7 +117,8 @@ export default function AgentDetailPage() {
   useEffect(() => {
     (async () => {
       const d = await loadAgent();
-      if (search.get("run") === "1" && !autoStarted.current && d.agent?.type !== "scrum") {
+      if (!d.agent) return;
+      if (search.get("run") === "1" && !autoStarted.current && d.agent?.type !== "scrum" && d.agent?.type !== "pr_quality") {
         autoStarted.current = true;
         router.replace(`/agents/${id}`);
         await start();
@@ -189,6 +200,7 @@ export default function AgentDetailPage() {
             <h1 className="text-lg font-semibold text-foreground">{agent.name}</h1>
           </div>
           <p className="mt-1 text-[12px] text-muted">{configStr || TYPE_DESC[agent.type]}</p>
+          {agent.type === "pr_quality" && <p className="mt-1 text-xs text-muted">{TYPE_DESC.pr_quality}</p>}
           {agent.type === "pr_security" && (
             <p className="mt-1 text-[11px] text-info">
               👀 Watching branch{" "}

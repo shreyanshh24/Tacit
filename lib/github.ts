@@ -1,4 +1,7 @@
-// GitHub integration via the locally-authenticated `gh` CLI (no token in the app).
+// Project-specific GitHub App credentials, with local gh only for legacy projects.
+import { githubContext } from "./githubAccount";
+import { projectBinding } from "./projectRepository";
+import { childEnvironment } from "./childEnvironment";
 // Used to list PRs, read diffs, post PR comments, and prepare a local working
 // clone that autonomous agents operate on.
 
@@ -7,15 +10,33 @@ import os from "os";
 import path from "path";
 import fs from "fs";
 
-export const DEFAULT_REPO = process.env.CRM360_REPO || "";
-
 function run(
   cmd: string,
   args: string[],
   opts: { cwd?: string; input?: string; timeoutMs?: number } = {}
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: process.env });
+    const ctx = githubContext.getStore();
+    let env = process.env;
+    if (ctx) {
+      const binding = projectBinding(ctx.project);
+      if (binding?.member_id !== ctx.member || binding.repository_id !== ctx.id || binding.repo !== ctx.repo)
+        throw new Error("GitHub connection changed. Retry the operation.");
+      env = childEnvironment();
+      env.GH_HOST = "github.com";
+      env.GH_PROMPT_DISABLED = "1";
+      if (cmd === "git") {
+        env.GIT_TERMINAL_PROMPT = "0";
+        env.GIT_CONFIG_COUNT = "3";
+        env.GIT_CONFIG_KEY_0 = "credential.helper";
+        env.GIT_CONFIG_VALUE_0 = "";
+        env.GIT_CONFIG_KEY_1 = "http.https://github.com/.extraHeader";
+        env.GIT_CONFIG_VALUE_1 = "Authorization: Basic " + Buffer.from("x-access-token:"+ctx.token).toString("base64");
+        env.GIT_CONFIG_KEY_2 = "http.followRedirects";
+        env.GIT_CONFIG_VALUE_2 = "false";
+      } else env.GH_TOKEN = ctx.token;
+    }
+    const child = spawn(cmd, args, { cwd: opts.cwd, env });
     let out = "";
     let err = "";
     const timer = setTimeout(() => {
@@ -28,7 +49,7 @@ function run(
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(out);
-      else reject(new Error(`${cmd} ${args[0]} failed (${code}): ${err.slice(0, 300)}`));
+      else reject(new Error(ctx ? "GitHub command failed. Check repository access." : `${cmd} ${args[0]} failed (${code}): ${err.slice(0, 300)}`));
     });
     if (opts.input != null) {
       child.stdin.write(opts.input);
@@ -46,8 +67,21 @@ export interface PullRequest {
   author?: string;
 }
 
-/** List open PRs for a repo (defaults to CRM360_REPO). */
-export async function listOpenPRs(repo = DEFAULT_REPO): Promise<PullRequest[]> {
+/** Reject redirects to a different repository and check read access. */
+export async function validateRepository(repo: string): Promise<void> {
+  try {
+    const ctx = githubContext.getStore();
+    if (ctx && ctx.repo !== repo) throw new Error();
+    const metadata = JSON.parse(await run("gh", ["api", `repos/${repo}`], { timeoutMs: 10000 }));
+    if (ctx && metadata.id !== ctx.id) throw new Error();
+    if (metadata.full_name?.toLowerCase() !== repo.toLowerCase()) throw new Error();
+    const branches = await run("gh", ["api", `repos/${repo}/branches?per_page=1`], { timeoutMs: 10000 });
+    if (!Array.isArray(JSON.parse(branches))) throw new Error();
+  } catch {
+    throw new Error("Cannot verify GitHub repository access. Check project Settings.");
+  }
+}
+export async function listOpenPRs(repo: string): Promise<PullRequest[]> {
   const out = await run("gh", [
     "pr",
     "list",
@@ -73,7 +107,7 @@ export async function listOpenPRs(repo = DEFAULT_REPO): Promise<PullRequest[]> {
 /** List every file path in the repo at a ref (recursive git tree). */
 export async function listRepoFiles(
   ref: string,
-  repo = DEFAULT_REPO,
+  repo: string,
   { requireComplete = false }: { requireComplete?: boolean } = {},
 ): Promise<string[]> {
   try {
@@ -103,7 +137,7 @@ export async function listRepoFiles(
 export async function getFileContent(
   path: string,
   ref: string,
-  repo = DEFAULT_REPO
+  repo: string
 ): Promise<string | null> {
   try {
     return await run(
@@ -122,7 +156,7 @@ export async function getFileContent(
 }
 
 /** List branch names on the repo (via the gh API), newest activity first-ish. */
-export async function listBranches(repo = DEFAULT_REPO): Promise<string[]> {
+export async function listBranches(repo: string): Promise<string[]> {
   try {
     const out = await run(
       "gh",
@@ -134,12 +168,39 @@ export async function listBranches(repo = DEFAULT_REPO): Promise<string[]> {
       .map((s) => s.trim())
       .filter(Boolean);
   } catch {
-    return [];
+    throw new Error("Could not load GitHub branches.");
+  }
+}
+
+/** Read both commit IDs to detect changes during a review. */
+export async function qualityPR(number: number, repo: string): Promise<{
+  number: number; state: string; head: {sha:string}; base: {sha:string};
+}> {
+  return JSON.parse(await run("gh", ["api", `repos/${repo}/pulls/${number}`], {timeoutMs:15000}));
+}
+
+/** Fetch the base repository's PR ref, never a contributor-supplied URL. */
+export async function prepareQualityWorkdir(number: number, repo: string, head: string) {
+  const ctx = githubContext.getStore();
+  if ((ctx && ctx.repo !== repo) || !/^[a-f0-9]{40}$/.test(head) ||
+      !Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR checkout.");
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "tacit-quality-"));
+  try {
+    await run("git", ["init", "--quiet"], { cwd });
+    await run("git", ["fetch", "--no-tags", "--depth=1", "https://github.com/"+repo+".git",
+      "refs/pull/"+number+"/head"], { cwd });
+    if ((await run("git", ["rev-parse", "FETCH_HEAD"], { cwd })).trim() !== head)
+      throw new Error("Pull request changed before checkout.");
+    await run("git", ["checkout", "--detach", head], { cwd });
+    return cwd;
+  } catch (error) {
+    cleanupWorkdir(cwd);
+    throw error;
   }
 }
 
 /** Get a PR's unified diff. */
-export async function getPRDiff(prNumber: number, repo = DEFAULT_REPO): Promise<string> {
+export async function getPRDiff(prNumber: number, repo: string): Promise<string> {
   return run("gh", ["pr", "diff", String(prNumber), "--repo", repo], {
     timeoutMs: 60_000,
   });
@@ -149,7 +210,7 @@ export async function getPRDiff(prNumber: number, repo = DEFAULT_REPO): Promise<
 export async function prComment(
   prNumber: number,
   body: string,
-  repo = DEFAULT_REPO
+  repo: string
 ): Promise<void> {
   await run(
     "gh",
@@ -164,9 +225,19 @@ export async function prComment(
  */
 export async function prepareWorkdir(
   branch: string,
-  repo = DEFAULT_REPO
+  repo: string
 ): Promise<string> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tacit-agent-"));
+  if (githubContext.getStore()) {
+    try {
+      if (githubContext.getStore()?.repo !== repo) throw new Error("Repository mismatch.");
+      await run("git", ["clone", "--branch", branch, "--depth", "1", "--", "https://github.com/"+repo+".git", dir], {timeoutMs:180000});
+      return dir;
+    } catch (error) {
+      cleanupWorkdir(dir);
+      throw error;
+    }
+  }
   await run(
     "gh",
     ["repo", "clone", repo, dir, "--", "--branch", branch, "--depth", "1"],
