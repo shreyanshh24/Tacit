@@ -4,8 +4,8 @@ AI-powered organizational memory + autonomous agents. Tacit reads a team's work
 history (Jira tickets, Google Drive docs, meeting transcripts, repo docs) and
 turns it into a queryable brain that remembers *why* decisions were made,
 surfaces hidden assumptions, and runs grounded pre-mortems. It also runs
-autonomous **agents** (ticket tester, PR security review, daily scrum) on the
-local `claude` CLI.
+**agents** for Daily Scrum, Ticket Tester, PR Quality and PR Security.
+See [agent providers](docs/agent-providers.md) for the execution and trust settings.
 
 Two surfaces: **Chat** (auto-routed memory / foresight / assumptions / decisions
 / capture) and **Agents**.
@@ -13,14 +13,15 @@ Two surfaces: **Chat** (auto-routed memory / foresight / assumptions / decisions
 ## Prerequisites
 
 - **Node.js 20+**
-- **Claude Code CLI** installed and logged in — the app shells out to `claude -p`
-  for all chat generation and agents (no API key needed). Verify: `claude --version`.
-- **GitHub CLI** (`gh`) installed and authenticated (`gh auth login`) — used by
-  the agents and by chat's repo-docs retrieval. Verify: `gh auth status`.
+- Sign in to Claude Code or Antigravity CLI for Daily Scrum and Ticket Tester.
+  PR Security still requires Claude Code. Chat has its own provider setting.
+- Install **Git** and **GitHub CLI** (`gh`) for GitHub-backed workflows.
+  Verified users [connect a GitHub App](docs/github-connection.md) in Settings.
+  Only legacy demo projects use the machine's `gh auth login`.
 - **A Jira Cloud API token** (optional but recommended for the demo) —
   <https://id.atlassian.com/manage-profile/security/api-tokens>.
-- Google AI (Gemini) key is **optional** — only needed if you set
-  `LLM_PROVIDER=gemini`. The default (`claude`) needs no key.
+- Configure a Gemini key for Gemini chat or the default PR Quality review.
+  With `AGENT_PROVIDER=antigravity`, PR Quality uses Antigravity instead.
 
 ## Setup
 
@@ -40,15 +41,21 @@ npm run dev            # http://localhost:3000
 ### `.env.local`
 
 ```bash
+# Google sign-in (OAuth web client ID, separate from the Gemini key)
+GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+
 # Engine: use the local Claude Code login (default). No key required.
 LLM_PROVIDER=claude
 # CLAUDE_BIN=claude                 # override if `claude` isn't on PATH
+
+# Server-wide agent setting. See docs/agent-providers.md for PR Quality.
+AGENT_PROVIDER=claude              # or antigravity
+# AGY_BIN=agy                      # absolute path to agy.exe if needed
 # CLAUDE_FAST_MODEL=claude-haiku-4-5-20251001   # cheap model for routing
 
-# Agents: the target code repo (owner/name), read via the authed `gh` CLI.
-CRM360_REPO=Your-Org/CRM360
-
-# Optional repository assignments for source sync. Use actual Tacit project IDs.
+# Legacy demo projects only. Verified projects ignore this map.
+# Run gh auth login on the server, restart Tacit and check Settings → GitHub repository.
+# The old CRM360_REPO setting is ignored. Local-only document sync still works.
 TACIT_SOURCE_REPOSITORIES='{"1":"your-org/project-a","2":"your-org/project-b"}'
 
 # Where the Daily Scrum agent watches for transcripts (default shown).
@@ -66,24 +73,24 @@ JIRA_API_TOKEN=ATATT...
 
 ## First run in the app
 
-1. **Log in**: create a team → add yourself (Admin) → create/select a project
-   (e.g. **CRM360**).
+1. [Configure Google sign-in](docs/google-sign-in.md), sign in, then create or select
+   a project. Existing demo workspaces are never assigned by matching email.
 2. **Connect Jira** (Chat empty state or `/jira`) and **import issues** so the
    board is in memory.
 3. **Sync knowledge sources** using **Settings → Sync sources** as the project owner.
    Put local documents in `data/projects/<project-id>/docs/` and meeting transcripts in
    `data/projects/<project-id>/transcripts/`. To import the bundled CRM360 snapshot,
    copy only the relevant files from `data/crm360/` into those project folders.
-   The server can also assign a GitHub repository to that project using
-   `TACIT_SOURCE_REPOSITORIES`. Tacit reads Markdown under `docs/` on its `main` branch.
+   Connect GitHub and save the repository in Settings.
+   Tacit reads Markdown under `docs/` on its `main` branch.
    Sync updates searchable documents and preserves existing decisions. Decision
    extraction is a separate action in the Decisions view.
    Existing imports stay in memory. If you previously used the shared sync,
    review those records before using the project with real data.
 4. **Chat**: click **💡 Prompt ideas** for categorized examples, or just ask.
    Chat auto-routes to memory / foresight / assumptions / decisions / capture.
-5. **Agents** (`/agents`): create a Ticket Tester (branch + ticket), a PR
-   Security Review (branch to watch), or a Daily Scrum (transcripts folder).
+5. **Agents** (`/agents`) supports Ticket Tester, PR Security, Daily Scrum and
+   [manual PR Quality reviews](docs/github-connection.md#pr-quality).
 
 ## Audit older shared imports
 
@@ -202,7 +209,7 @@ so **restart `npm run dev` after adding scheduled/watching agents**.
 
 Next.js 16 (App Router) + TypeScript + Tailwind · SQLite (`better-sqlite3`) ·
 local `Xenova/all-MiniLM-L6-v2` embeddings + cosine search · generation via the
-local `claude` CLI (`claude -p`) · Jira REST v3 · GitHub via `gh`.
+Claude Code, Antigravity and Gemini · Jira REST v3 · GitHub App and `gh`.
 
 ## Full documentation
 

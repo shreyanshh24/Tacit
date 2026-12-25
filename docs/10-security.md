@@ -5,7 +5,9 @@ This page collects the constraints referenced throughout the docs.
 
 ## Local checkpoint boundary
 
-Phase 0's project-scoped tests use the demo team and member selection cookie.
+Google sign-in creates a personal workspace and a revocable SQLite session.
+See [Google setup and identity boundaries](google-sign-in.md). The older
+profile picker is available only in explicit local demo mode.
 Hosted access requires authenticated identities and server-enforced tenant
 membership. The current desktop runner launches Claude with permission skipping,
 inherits the host environment, and uses a temporary repository clone as its

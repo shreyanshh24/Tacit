@@ -5,6 +5,22 @@ tests for the ticket's module and report a pass/fail verdict with feedback. This
 is the **first agent built** (see [../09-roadmap-phases.md](../09-roadmap-phases.md))
 because it can run for real once a coded CRM360 module exists.
 
+## Project decision memory
+
+Before test generation the runner uses the project saved on the agent and
+the exact normalized Jira key. It ignores related keys in ticket text and
+project IDs supplied in run overrides. Missing project or invalid key means
+no decision context. The same lookup as Daily Scrum excludes flagged and
+unavailable sources. It reads at most eight recent decisions, with up to
+500 characters of decision text each. Only saved decisions qualify, including
+approved Scrum proposals. The runner logs the count and reuses the existing
+model call.
+
+For example, a previous retry limit can suggest a boundary test. Current
+acceptance criteria and observed test results determine the verdict. These
+are prompt instructions. They do not enforce output redaction. Jira and
+repository connection selection remain separate from decision retrieval.
+
 ## PRD
 
 - **Trigger:** on-demand via **Run now** / `POST /api/agents/[id]/run`, with
@@ -49,3 +65,31 @@ sequenceDiagram
 
 The planted-vuln CRM360 module + Jest tests that make this run end-to-end are
 described in [../08-demo-data.md](../08-demo-data.md).
+
+## Sharing Tester outcomes
+
+Open **Decisions → Tester · Test outcomes**. Inspect the run, branch, repository,
+command, timestamp and assertion names before approving or rejecting a report.
+Approval records who reviewed it and when. Approving a failed test records
+that failure. It does not mark the ticket as passing. Jira posting remains
+independent. The session still uses demo identities.
+
+A completed run can queue one report. The runner pairs the CLI Bash tool ID
+with a structured Jest JSON result for a supported direct command, such as
+`npx jest --json --runInBand --silent`. It checks success, failure counts,
+assertions and agreement with the verdict. Only complete reports with 1–100
+passed or failed assertions qualify. Unsupported commands, skipped assertions,
+truncation that prevents parsing, and inferred UI results are ineligible.
+The snapshot stores names (240 characters each) and statuses without failure
+stacks. Existing run logs are separate and may include raw output.
+
+The report is evidence from the tool stream, not an independent CI attestation.
+Branch names can move and repositories can produce misleading output. Before a
+hosted pilot, bind reports to commit IDs and a trusted isolated execution service.
+Treat test names as potentially sensitive when reviewing.
+
+A conditional update moves a pending report to approved or rejected once.
+Approved reports stay separate from decisions. Scrum, Tester and PR review
+receive at most three approved runs for matching project and exact ticket
+keys, including up to five assertion examples per run. History does not replace
+current tests. Rejected reports remain in the audit table and out of prompts.

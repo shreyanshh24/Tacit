@@ -6,6 +6,10 @@ Documentation for **Tacit** — an AI-powered organizational-memory brain — an
 
 ## Contents
 
+- [Current milestones and Phase 1.6 verification](09-roadmap-phases.md)
+- [Agent providers and local test permissions](agent-providers.md)
+- [Phase 2 decision graph proposal](phase-2-decision-graph.md) (design only)
+
 - [00 — Overview](./00-overview.md) — what Tacit is + the v2 vision.
 - [01 — Architecture](./01-architecture.md) — current shell & libs, v2 target,
   component + request-flow diagrams.

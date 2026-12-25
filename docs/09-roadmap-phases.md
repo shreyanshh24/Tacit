@@ -20,7 +20,8 @@ or project access. [Hosted deployment security](./10-security.md) is a separate 
 
 1. Start with a read-only decision preview for Daily Scrum. Use exact mentioned
    Jira keys, the active project, and durable decision IDs. Keep retrieval bounded
-   so results are reproducible and the context budget is visible.
+   so results are reproducible and the context budget is visible. Reuse that
+   lookup during Daily Scrum runs.
 2. Evaluate the preview against synthetic standups and record retrieval misses.
    Compare exact ticket matching with semantic retrieval before introducing a
    new storage or orchestration layer.
@@ -33,7 +34,72 @@ reference that key. Results link to the decision log. Decisions with a source
 review flag or an unavailable exact citation are excluded. This preview is an
 evaluation surface for project memory and runs without a model call.
 
+During a run, Daily Scrum looks up the Jira keys mentioned in the standup using
+the agent's saved project. It adds up to eight distinct decisions across the
+mentioned tickets to the model's existing prompt, newest first. The decisions
+provide historical context for interpreting today's transcript. The runner
+checks each proposed Jira update against the keys actually mentioned.
+
+The Tester Ticket Agent now uses the same lookup for its single configured
+Jira key. Approved Scrum decisions can inform test generation. Pending and
+rejected proposals stay outside the decision log.
+
+The PR Security Agent shares this lookup for exact keys from the selected
+PR title and head branch. All three agents now read project decision memory.
+The next evaluation should check the relevance of the retrieved decisions
+and whether generated reports disclose private context.
+
+Tester outcomes now have a separate approval queue in Decisions. Approved
+Jest reports are shared by exact issue key across the three agents. Evaluate
+the coverage of real tool output before expanding to other test frameworks.
+
+## Phase 1.5 — Project repositories and identity
+
+[Google sign-in](google-sign-in.md) provisions a private workspace. Owners
+can [connect GitHub](github-connection.md) and select a repository per project.
+Validate with two real installations before rollout. Next, isolate agent execution,
+introduce project roles and distinguish the requesting user from the credential
+used to publish each review.
+
+## Phase 1.6 — Local provider verification closed
+
+Daily Scrum and Ticket Tester share the Claude Code and Antigravity adapters.
+PR Quality supports Antigravity test selection and local execution for a trusted
+revision. PR Security remains on Claude Code. See [provider limits](agent-providers.md).
+
+The isolated Ticket Tester browser runs produced eight passes and then seven
+passes plus one failure after a deliberate boundary change. Independent Jest
+reruns matched the pending reports. The broken source stayed unchanged.
+GitHub and Jira were simulated for those two runs.
+
+The [real draft PR review](https://github.com/shreyanshh24/Tacit/pull/2#issuecomment-8074841494)
+selected one file and reported four passes against commit `f8aef78581a3`.
+That run took 107 seconds end to end. It used process-only trust and no
+decision retrieval. No per-stage latency breakdown was measured.
+
+Local closeout on the v2 working tree
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 145 passed, zero skipped on rerun with Windows link permissions |
+| `npx tsc --noEmit --incremental false` | Passed |
+| `npm run eval:scrum-memory` | Completed. See the Phase 2 baseline below. |
+| `npm run lint` | Outstanding 6 errors and 3 warnings including React effect and Gemini typing issues |
+
+This checkpoint covers the local workflow. Hosted execution isolation, broad
+runner compatibility and migration of PR Security remain separate work.
+
+## Phase 2 — Decision knowledge graph (design)
+
+Start with a [read-only, project-scoped decision lookup](phase-2-decision-graph.md).
+Measure relevance, latency and prompt size before connecting additional agents.
+The original v2 refactor numbering below is historical.
+
 ## Later milestones
+
+Before inviting real users, enforce project roles and test all integration and
+agent permissions across accounts. Keep personal workspaces private by default.
+
 
 Measure retrieval and citation quality before changing the retrieval stack.
 Introduce authenticated tenant access, isolated execution, scoped credentials,
