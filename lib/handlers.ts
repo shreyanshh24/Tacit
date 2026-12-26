@@ -1,3 +1,4 @@
+import { preparePlan } from "@/lib/assumptionChanges";
 // Shared capability handlers used by both the legacy per-surface routes and the
 // unified /api/chat router. Each returns a HandlerResult describing what to send
 // back to the client (a streamed LLM answer, structured cards, or static text).
@@ -176,14 +177,11 @@ interface Assumption {
 /** Assumptions: extract load-bearing assumptions from a plan (structured cards). */
 export async function runAssumptions(
   plan: string,
-  _session: Session,
+  session: Session,
   title?: string
 ): Promise<HandlerResult> {
-  const db = getDb();
-  const planRow = db
-    .prepare("INSERT INTO plans (title, content) VALUES (?, ?)")
-    .run(title ?? "Untitled plan", plan);
-  const planId = Number(planRow.lastInsertRowid);
+  if (!session.projectId) throw new Error("Select a project.");
+  const savePlan = preparePlan(getDb(), session.projectId, title ?? "Untitled plan", plan);
 
   const result = await generateJSON<{ assumptions?: Assumption[] }>(
     assumptionsPrompt(plan)
@@ -192,19 +190,7 @@ export async function runAssumptions(
     ? result.assumptions
     : [];
 
-  const insert = db.prepare(
-    `INSERT INTO assumptions (plan_id, text, why_load_bearing, risk, stated_or_implicit, validated)
-     VALUES (?, ?, ?, ?, ?, 0)`
-  );
-  for (const a of assumptions) {
-    insert.run(
-      planId,
-      a.text ?? "",
-      a.why_load_bearing ?? "",
-      a.risk ?? "medium",
-      a.stated_or_implicit ?? "implicit"
-    );
-  }
+  savePlan(assumptions);
   assumptions.sort((a, b) => (riskRank[a.risk] ?? 1) - (riskRank[b.risk] ?? 1));
 
   await logActivity({

@@ -1,3 +1,4 @@
+import { assumptionWarnings } from "@/lib/assumptionChanges";
 import { NextResponse } from "next/server";
 import { getDb, DecisionRow } from "@/lib/db";
 import { getSession } from "@/lib/session";
@@ -15,16 +16,37 @@ export async function GET() {
   const session = await getSession();
   if (session.projectId === null) return NextResponse.json({ decisions: [] });
   const db = getDb();
-  const rows = db.prepare("SELECT * FROM decisions WHERE project_id = ? ORDER BY ts DESC, id DESC")
-    .all(session.projectId) as DecisionRow[];
+  const rows = db.prepare(`
+    SELECT d.*, COALESCE(v.version,1) AS version, v.previous_id AS replaces,
+      successor.decision_id AS supersededBy, v.changed_by AS changedBy, m.name AS changedByName,
+      v.changed_at AS changedAt, v.reason AS changeReason
+    FROM decisions d
+    LEFT JOIN decision_versions v ON v.project_id=d.project_id AND v.decision_id=d.id
+    LEFT JOIN decision_versions successor ON successor.project_id=d.project_id AND successor.previous_id=d.id
+    LEFT JOIN projects p ON p.id=d.project_id
+    LEFT JOIN members m ON m.id=v.changed_by AND m.team_id=p.team_id
+    WHERE d.project_id=? ORDER BY COALESCE(v.changed_at,d.ts) DESC,d.id DESC`)
+    .all(session.projectId) as (DecisionRow & {
+      version:number; replaces:number|null; supersededBy:number|null; changedBy:number|null;
+      changedByName:string|null; changedAt:string|null; changeReason:string|null;
+    })[];
 
   const review = createProjectSourceReview(db, session.projectId);
   const readReviewState = createSourceReviewStateReader(db, session.projectId, "decision");
+  const warnings = assumptionWarnings(db, session.projectId);
   const decisions = rows.map((r) => {
     const sourceIds = safeParse(r.source_ids);
     const sourceReview = review.decision(sourceIds, r.source_document_id);
     return {
       id: r.id,
+      assumptionWarnings: warnings.get(r.id) ?? [],
+      version: r.version,
+      replaces: r.replaces,
+      supersededBy: r.supersededBy,
+      changedBy: r.changedBy,
+      changedByName: r.changedByName,
+      changedAt: r.changedAt,
+      changeReason: r.changeReason,
       title: r.title,
       decision: r.decision,
       reasoning: r.reasoning,

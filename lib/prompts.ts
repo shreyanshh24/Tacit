@@ -48,7 +48,7 @@ export function assumptionsPrompt(planContent: string): string {
 Return strict JSON only:
 {
   "assumptions": [{
-    "text": "the assumption, stated plainly",
+    "text": "the assumption, stated plainly. Preserve exact Jira keys from the plan when they apply to this assumption. Never invent keys.",
     "why_load_bearing": "what breaks if this is false",
     "risk": "high|medium|low",
     "stated_or_implicit": "stated|implicit"

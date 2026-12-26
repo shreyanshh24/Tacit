@@ -1,3 +1,4 @@
+import { preparePlan } from "@/lib/assumptionChanges";
 import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -19,38 +20,22 @@ interface Assumption {
 const riskRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
 export async function POST(req: Request) {
-  if (!(await getSession()).projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
+  const { projectId } = await getSession();
+  if (!projectId) return NextResponse.json({ error: "Select a project." }, { status: 401 });
   try {
     const { title, plan } = await req.json();
     if (!plan || typeof plan !== "string") {
       return NextResponse.json({ error: "Missing plan" }, { status: 400 });
     }
 
-    const db = getDb();
-    const planRow = db
-      .prepare("INSERT INTO plans (title, content) VALUES (?, ?)")
-      .run(title ?? "Untitled plan", plan);
-    const planId = Number(planRow.lastInsertRowid);
+    const savePlan = preparePlan(getDb(), projectId, title ?? "Untitled plan", plan);
 
     const result = await generateJSON(assumptionsPrompt(plan));
     const assumptions: Assumption[] = Array.isArray(result?.assumptions)
       ? result.assumptions
       : [];
 
-    const insert = db.prepare(
-      `INSERT INTO assumptions (plan_id, text, why_load_bearing, risk, stated_or_implicit, validated)
-       VALUES (?, ?, ?, ?, ?, 0)`
-    );
-    for (const a of assumptions) {
-      insert.run(
-        planId,
-        a.text ?? "",
-        a.why_load_bearing ?? "",
-        a.risk ?? "medium",
-        a.stated_or_implicit ?? "implicit"
-      );
-    }
-
+    const planId = savePlan(assumptions);
     assumptions.sort(
       (a, b) => (riskRank[a.risk] ?? 1) - (riskRank[b.risk] ?? 1)
     );

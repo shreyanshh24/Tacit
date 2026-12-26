@@ -5,9 +5,12 @@ import TestOutcomes from "@/components/TestOutcomes";
 import ScrumProposals from "@/components/ScrumProposals";
 import SourceReview from "@/components/SourceReview";
 import DecisionSources from "@/components/DecisionSources";
+import DecisionVersions, { type VersionedDecision } from "@/components/DecisionVersions";
 import type { HistoryFlag } from "@/lib/sourceAudit";
 import type { SourceReviewState } from "@/lib/sourceReviewAcknowledgments";
 import { reviewTargetId } from "@/lib/reviewLinks";
+
+import type { AssumptionWarning } from "@/lib/assumptionChanges";
 
 interface Alternative {
   option?: string;
@@ -17,10 +20,8 @@ interface Person {
   name?: string;
   role_in_decision?: string;
 }
-interface Decision {
-  id: number;
-  title: string | null;
-  decision: string | null;
+interface Decision extends VersionedDecision {
+  assumptionWarnings?: AssumptionWarning[];
   reasoning: string | null;
   outcome: string | null;
   ts: string | null;
@@ -39,26 +40,33 @@ const outcomeStyle: Record<string, string> = {
   unknown: "bg-hover text-ink",
 };
 
+async function fetchDecisions(signal?: AbortSignal): Promise<Decision[]> {
+  const res = await fetch("/api/decisions", { signal });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to load decisions");
+  return data.decisions;
+}
+
 export default function DecisionsPage() {
   const [decisions, setDecisions] = useState<Decision[] | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [extractionSummary, setExtractionSummary] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await fetch("/api/decisions");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load decisions");
-      setDecisions(data.decisions);
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    }
-  }, []);
+  const load = useCallback((signal?: AbortSignal) =>
+    fetchDecisions(signal).then(rows => {
+      if (!signal?.aborted) {
+        setError(null);
+        setDecisions(rows);
+      }
+    }).catch(e => {
+      if (!signal?.aborted) setError(String(e.message ?? e));
+    }), []);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   useEffect(() => {
@@ -135,7 +143,7 @@ export default function DecisionsPage() {
 
       <div className="space-y-3">
         {decisions?.map((d) => {
-          const oc = (d.outcome ?? "unknown").toLowerCase();
+          const oc = d.supersededBy ? "superseded" : (d.outcome ?? "unknown").toLowerCase();
           return (
             <div
               key={d.id}
@@ -154,6 +162,20 @@ export default function DecisionsPage() {
                 </span>
               </div>
               {d.decision && <p className="mt-2 text-sm text-foreground">{d.decision}</p>}
+              <DecisionVersions item={d} decisions={decisions} reload={load} />
+              {d.assumptionWarnings?.map(w => (
+                <aside key={w.assumptionId} className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+                  <strong>Recheck this assumption</strong>
+                  <p className="my-1">{w.text}</p>
+                  <p className="text-xs text-muted">
+                    {w.ticket}{w.via && " → " + w.via} · This decision changed since the plan was saved.{" "}
+                    <a className="underline" href={"#decision-" + w.originalId}>Compare original decision</a>
+                  </p>
+                </aside>
+              ))}
+              {d.supersededBy && d.outcome && (
+                <p className="mt-1 text-xs text-muted">Recorded outcome at the time · {d.outcome}</p>
+              )}
               {d.reasoning && (
                 <p className="mt-1.5 text-[13px] leading-relaxed text-ink">
                   <span className="text-muted">Why: </span>
