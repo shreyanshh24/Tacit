@@ -1,0 +1,102 @@
+import { test, expect } from "@playwright/test";
+
+test.beforeEach(async ({page,context,baseURL})=>{
+  await context.addCookies([{name:"tacit_session",value:process.env.TEST_SESSION!,url:baseURL!}]);
+  await page.route("**/*", route=>route.request().url().startsWith(baseURL!+"/") ? route.continue() : route.abort());
+  page.on("pageerror", error=>{throw error;});
+});
+
+const routes = [
+  ["/","Chat","/api/conversations",/could not load conversations/i],
+  ["/decisions","Decision log","/api/decisions",/failed to load decisions/i],
+  ["/needs-review","Needs Review","/api/source-reviews",/could not load the review list/i],
+  ["/activity","Activity","/api/activities",/failed to load activity/i],
+  ["/agents","Agents","/api/agents",/could not load agents/i],
+  ["/agents/1","Quality fixture","/api/agents/1",/could not load agent/i],
+  ["/jira","Jira","/api/projects/jira-connect",/could not load Jira/i],
+  ["/settings","Team & members","/api/teams/1/members",/could not load members/i],
+] as const;
+
+for (const [path,title,api,message] of routes) {
+  test(title+" loads", async ({page})=>{
+    await page.goto(path);
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expect(page.getByText("Hidden fixture")).toHaveCount(0);
+    if(path==="/") {
+      await expect(page.getByText("Valid assumption")).toBeVisible();
+      await expect(page.getByText(/Some card details/)).toBeVisible();
+    }
+    if(path==="/agents/1") {
+      await expect(page.getByText(/3 passed, 1 failed/)).toBeVisible();
+      await expect(page.getByText("Payment boundary")).toBeVisible();
+    }
+    if(path==="/agents") await expect(page.getByText("Quality fixture",{exact:true})).toBeVisible();
+    if(path==="/jira") await expect(page.getByText("Not connected",{exact:true})).toBeVisible();
+    if(path==="/activity") await expect(page.getByText(/No activity yet/)).toBeVisible();
+    if(path==="/decisions") await expect(page.getByText(/No decisions extracted/)).toBeVisible();
+    if(path==="/settings") await expect(page.getByText(/Members \(1\)/)).toBeVisible();
+    if(path==="/needs-review") await expect(page.getByText("Reviewed",{exact:true})).toBeVisible();
+  });
+  test(title+" reports a failed request",async ({page})=>{
+    await page.route("**"+api,route=>route.fulfill({status:503,json:{}}));
+    await page.goto(path);
+    await expect(page.getByText(message).first()).toBeVisible();
+    await page.unroute("**"+api);
+    await page.reload();
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expect(page.getByText(message)).toHaveCount(0);
+  });
+}
+test("private routes require a session",async ({page,context})=>{
+  await context.clearCookies();
+  await page.goto("/agents/1");
+  await expect(page.getByText("Sign in to Tacit")).toBeVisible();
+  await expect(page.getByText("Quality fixture")).toHaveCount(0);
+  expect((await page.request.get("/api/agents/1")).ok()).toBe(false);
+});
+
+test("a failed run request offers recovery instead of polling forever",async ({page})=>{
+  await page.route("**/api/agents/1/runs/1",route=>route.fulfill({status:503,json:{}}),{times:1});
+  await page.goto("/agents/1");
+  await page.getByRole("button",{name:"Retry loading run"}).click({timeout:3500});
+  await expect(page.getByText("Payment boundary")).toBeVisible();
+});
+
+test("navigation, agent list retry and reload preserve access",async ({page})=>{
+  await page.route("**/api/agents",route=>route.fulfill({status:503,json:{}}),{times:1});
+  await page.goto("/");
+  await page.getByRole("link",{name:"Agents",exact:true}).click();
+  await page.getByRole("button",{name:/Could not load agents/}).click();
+  await page.getByRole("button",{name:"Open",exact:true}).click();
+  await expect(page.getByText("Payment boundary")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Payment boundary")).toBeVisible();
+});
+
+test("an inaccessible agent redirects to the active project",async ({page})=>{
+  await page.goto("/agents/2");
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page.getByText("Hidden fixture")).toHaveCount(0);
+});
+
+test("broken message stays isolated from the rest of the conversation",async ({page})=>{
+  await page.route("**/api/conversations/1",route=>route.fulfill({json:{messages:[
+    {id:1,role:"assistant",content:"Good answer",status:"done"},
+    {id:2,role:"assistant",content:"Bad answer",mode:{broken:true},status:"done"},
+  ]}}));
+  await page.goto("/?conversation=1");
+  await expect(page.getByText("Good answer")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Try again",exact:true})).toBeVisible();
+});
+
+test("project switcher reports unavailable projects and recovers on reopen",async ({page})=>{
+  await page.route("**/api/projects",route=>route.fulfill({status:503,json:{}}),{times:1});
+  await page.goto("/decisions");
+  const toggle=page.getByTitle("Switch project");
+  await toggle.click();
+  await expect(page.getByText(/Could not load projects/i)).toBeVisible();
+  await page.keyboard.press("Escape");
+  if(await toggle.getAttribute("aria-expanded")==="true") await toggle.click();
+  await toggle.click();
+  await expect(page.getByText("Sibling",{exact:true})).toBeVisible();
+});

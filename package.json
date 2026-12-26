@@ -11,7 +11,8 @@
     "source-audit": "tsx scripts/audit-shared-sources.ts",
     "setup": "tsx scripts/setup.ts",
     "eval:scrum-memory": "tsx scripts/eval-scrum-memory.ts",
-    "bench:retrieval": "tsx scripts/bench-retrieval.ts"
+    "bench:retrieval": "tsx scripts/bench-retrieval.ts",
+    "test:browser": "node e2e/run.mjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",
@@ -24,6 +25,7 @@
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^20",

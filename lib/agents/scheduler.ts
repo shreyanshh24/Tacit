@@ -28,7 +28,6 @@ export function initScheduler(): void {
       )
       .all() as AgentRow[];
     for (const a of agents) scheduleAgent(a);
-    // eslint-disable-next-line no-console
     console.log(`[tacit] scheduler started with ${agents.length} scheduled agent(s)`);
   } catch (e) {
     console.error("[tacit] scheduler init failed", e);

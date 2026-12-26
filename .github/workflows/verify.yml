@@ -22,4 +22,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx tsc --noEmit --incremental false
-      - run: npm run build -- --webpack
+      - run: npm run lint
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser # builds an isolated production copy with webpack
