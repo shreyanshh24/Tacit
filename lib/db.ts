@@ -13,16 +13,26 @@ export function getDb(): Database.Database {
   if (globalForDb.__tacitDb) {
     // Connection may be cached across hot-reloads from before newer
     // migrations existed — apply them once per module evaluation.
-    applyMigrations(globalForDb.__tacitDb);
+    const db = globalForDb.__tacitDb;
+    if (!migrationsApplied) db.transaction(() => applyMigrations(db)).immediate();
     return globalForDb.__tacitDb;
   }
 
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
   const db = new Database(DB_PATH);
-  db.pragma("journal_mode = WAL");
-  initSchema(db);
-  applyMigrations(db);
+  try {
+    db.pragma("journal_mode = WAL");
+    // Serialize schema checks and writes across server workers.
+    db.transaction(() => {
+      initSchema(db);
+      applyMigrations(db);
+    }).immediate();
+  } catch (error) {
+    migrationsApplied = false;
+    db.close();
+    throw error;
+  }
   globalForDb.__tacitDb = db;
   return db;
 }
@@ -247,10 +257,6 @@ function applyMigrations(db: Database.Database) {
   migrationsApplied = true;
 }
 
-// Default export: the initialized database instance, so callers can do
-//   import db from "@/lib/db";  db.prepare(...)
-const db = getDb();
-export default db;
 
 export function initSchema(db: Database.Database) {
   db.exec(`
