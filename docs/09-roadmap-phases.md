@@ -89,7 +89,23 @@ Local closeout on the v2 working tree
 This checkpoint covers the local workflow. Hosted execution isolation, broad
 runner compatibility and migration of PR Security remain separate work.
 
-## Phase 2 — Decision knowledge graph (design)
+## Phase 2 — Decision knowledge graph (connected decisions)
+
+Phase 2.5 adds [assumption warnings](phase-2-decision-graph.md#phase-25--rechecking-assumptions)
+on the latest decision. Removing a Jira link clears warnings that depended
+only on that path. Direct matches remain visible.
+
+Phase 2.4 added [one-hop Jira retrieval](phase-2-decision-graph.md#phase-24-connected-decisions)
+with direct-first ranking, project isolation and a separate related-context budget.
+
+Phase 2.3 added [explicit supersession](phase-2-decision-graph.md#phase-23-decision-versions)
+in Decisions and current-version selection in shared agent memory.
+
+Phase 2.2 added automatic SQLite ticket links and a
+[side-by-side benchmark](phase-2-decision-graph.md#phase-22-indexed-comparison).
+
+Phase 2.1 measured [current exact-ticket retrieval](phase-2-decision-graph.md#phase-21-local-measurements)
+at 1,000, 10,000 and 100,000 relationships. Reproduce with `npm run bench:retrieval`.
 
 Start with a [read-only, project-scoped decision lookup](phase-2-decision-graph.md).
 Measure relevance, latency and prompt size before connecting additional agents.

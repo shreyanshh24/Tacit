@@ -8,6 +8,24 @@ DB picks up new columns without a reset — the same pattern the v2 tables use.
 
 ## Current tables
 
+- **jira_ticket_links** — an undirected Jira Relates link stored once per
+  Tacit project, with the two keys sorted. Forward and reverse indexes support
+  lookup from either endpoint. Jira import refreshes these links in the same
+  transaction as the ticket snapshots. No decision or document text is copied.
+
+- **decision_versions** — one row per explicit replacement. Each original
+  decision starts at version 1 without a migration rewrite. Unique previous
+  and replacement IDs keep the chain linear. The link holds project, version
+  number, member ID, UTC time and reason. See [version rules](phase-2-decision-graph.md#phase-23-decision-versions).
+
+- **decision_ticket_links** — derived from the string Jira references in
+  `decisions.source_ids`. The composite key is (project_id, ticket, decision_id).
+  The reverse index on decision_id supports cleanup. On first use,
+  `lib/decisionLinks.ts` creates the table, fills existing project links and
+  installs insert, update and delete triggers in one transaction. The original
+  decision and citations remain authoritative. Never insert approval or
+  visibility state into this table. A link alone cannot authorize a read.
+
 - **documents** — the memory store.
   `id, source, source_id, author, ts, title, content, embedding (JSON 384 floats),
   project_id, member_id, linked_jira_key, linked_jira_url`.

@@ -1,5 +1,29 @@
 # Architecture — current shell and v2 target
 
+## Reading the folders
+
+Tacit is one Next.js app. Read a path under `app/` as a URL. A folder
+like `[id]` accepts a value from the URL. The name of the final file tells
+Next.js what to do with the request.
+
+| File | Example URL | Job |
+| --- | --- | --- |
+| `app/agents/page.tsx` | `/agents` | Show all agents in the current project |
+| `app/agents/[id]/page.tsx` | `/agents/3` | Show agent 3 and its controls |
+| `app/api/agents/[id]/run/route.ts` | `POST /api/agents/3/run` | Check access and start a job |
+| `app/api/agents/[id]/runs/[runId]/route.ts` | `GET /api/agents/3/runs/4` | Read the saved state of run 4 |
+
+Follow **Run now** from the detail page to the POST handler. The handler
+checks the session's project through `lib/agents/projectAccess.ts` and calls
+`lib/agents/runner.ts`. It returns the run ID so the page can fetch updates.
+Agents that use ticket memory call `lib/agents/scrumDecisionMemory.ts`.
+SQLite finds candidate IDs through `decision_ticket_links` and the lookup
+checks the original decisions before adding excerpts to a prompt.
+
+Reusable UI lives in `components/`. Server logic and shared helpers live in
+`lib/`. Local SQLite files live in `data/`. Tests use separate fixtures.
+The standalone commands in `scripts/` include the retrieval benchmark.
+
 ## Current app shell
 
 `app/layout.tsx` wraps the tree in providers and a login gate:
@@ -7,14 +31,13 @@
 ```
 SessionProvider
   └─ SourcesProvider
-       └─ LoginGate  (3-step auth: Team → Member → Project)
+       └─ LoginGate  (Google sign-in or local demo selection)
             └─ [ Sidebar | TopBar | main ]
 ```
 
 `LoginGate` gates the app until a session exists, then renders the shell.
-Clients read the active `{team, member, project}` via `useSession()`. The
-**Sidebar** is a hardcoded `NAV` array of 8 entries: Memory `/`, Assumptions,
-Foresight, Interviewer, Capture, Decisions, Activity, Settings.
+Clients read the active `{team, member, project}` via `useSession()`.
+Server routes must still authorize access independently.
 
 ### ASCII component diagram (current)
 
