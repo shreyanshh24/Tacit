@@ -14,6 +14,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: "Enter a Jira issue key such as TEAM-42." }, { status: 400 });
   }
 
-  const decisions = findScrumDecisionMemory(getDb(), agent.project_id, [ticket]).map(({ entry }) => entry);
+  const decisions = findScrumDecisionMemory(getDb(), agent.project_id, [ticket])
+    .map(({ entry, relatedVia }) => ({ ...entry, relatedVia }));
   return NextResponse.json({ ticket, decisions }, { headers: { "Cache-Control": "no-store" } });
 }

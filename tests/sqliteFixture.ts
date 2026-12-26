@@ -14,7 +14,8 @@ export function openSqliteFixture() {
   function close() {
     db?.close();
     process.chdir(originalDirectory);
-    rmSync(directory, { recursive: true, force: true });
+    // Windows may briefly hold a directory handle after SQLite closes.
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 
   try {

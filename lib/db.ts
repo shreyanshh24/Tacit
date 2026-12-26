@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { ensureDecisionLinks } from "./decisionLinks";
 import path from "path";
 import fs from "fs";
 
@@ -31,6 +32,17 @@ export function getDb(): Database.Database {
 let migrationsApplied = false;
 function applyMigrations(db: Database.Database) {
   if (migrationsApplied) return;
+  ensureColumn(db, "plans", "project_id", "INTEGER");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS assumption_dependencies (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      assumption_id INTEGER NOT NULL REFERENCES assumptions(id) ON DELETE CASCADE,
+      decision_id INTEGER NOT NULL REFERENCES decisions(id) ON DELETE CASCADE,
+      ticket TEXT NOT NULL,
+      via TEXT,
+      PRIMARY KEY(project_id, assumption_id, decision_id, ticket)
+    ) WITHOUT ROWID;
+  `);
   ensureColumn(db, "interviews", "answered_by", "INTEGER");
   ensureColumn(db, "interviews", "project_id", "INTEGER");
   ensureColumn(db, "documents", "project_id", "INTEGER");
@@ -120,6 +132,20 @@ function applyMigrations(db: Database.Database) {
       PRIMARY KEY (project_id, source_key, content_hash)
     );
 
+    CREATE TABLE IF NOT EXISTS jira_ticket_links (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      ticket TEXT NOT NULL,
+      related TEXT NOT NULL,
+      CHECK(ticket < related),
+      PRIMARY KEY(project_id,ticket,related)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS jira_links_reverse ON jira_ticket_links(project_id,related,ticket);
+    CREATE INDEX IF NOT EXISTS jira_active_keys ON documents(project_id,source_id)
+      WHERE source='jira' AND quarantined_at IS NULL AND superseded_at IS NULL AND source_deleted_at IS NULL;
+    CREATE TRIGGER IF NOT EXISTS clear_jira_links AFTER UPDATE OF jira_base_url,jira_project_key ON projects
+      WHEN OLD.jira_base_url IS NOT NEW.jira_base_url OR OLD.jira_project_key IS NOT NEW.jira_project_key
+      BEGIN DELETE FROM jira_ticket_links WHERE project_id=OLD.id; END;
+
     CREATE TABLE IF NOT EXISTS jira_issue_deletions (
       project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       issue_key TEXT NOT NULL,
@@ -205,6 +231,19 @@ function applyMigrations(db: Database.Database) {
   ensureColumn(db, "chat_messages", "status", "TEXT");
   ensureColumn(db, "chat_messages", "meta", "TEXT");
   ensureColumn(db, "source_review_acknowledgments", "review_token", "TEXT");
+  ensureDecisionLinks(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS decision_versions (
+      project_id INTEGER NOT NULL,
+      previous_id INTEGER NOT NULL UNIQUE REFERENCES decisions(id) ON DELETE CASCADE,
+      decision_id INTEGER PRIMARY KEY REFERENCES decisions(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL CHECK(version >= 2),
+      changed_by INTEGER NOT NULL,
+      changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reason TEXT NOT NULL,
+      CHECK(previous_id <> decision_id)
+    );
+  `);
   migrationsApplied = true;
 }
 

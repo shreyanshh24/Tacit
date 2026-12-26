@@ -18,6 +18,7 @@ export type ConnInput = {
 };
 
 export interface JiraDocument {
+  relatedKeys: string[];
   source: "jira";
   source_id: string;
   author: string;
@@ -88,6 +89,12 @@ function adfToText(node: any): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapIssue(issue: any, baseUrl: string): JiraDocument {
   const f = issue.fields ?? {};
+  const related = new Set<string>();
+  for (const link of Array.isArray(f.issuelinks) ? f.issuelinks : []) {
+    if (link?.type?.name !== "Relates") continue;
+    const key = link.inwardIssue?.key ?? link.outwardIssue?.key;
+    if (typeof key === "string") related.add(key.toUpperCase());
+  }
   const description =
     typeof f.description === "string" ? f.description : adfToText(f.description);
 
@@ -108,6 +115,7 @@ function mapIssue(issue: any, baseUrl: string): JiraDocument {
   return {
     source: "jira",
     source_id: issue.key,
+    relatedKeys: [...related],
     author: f.reporter?.displayName ?? "Unknown",
     ts: f.created ?? new Date().toISOString(),
     title: f.summary ?? issue.key,
@@ -220,7 +228,6 @@ export async function jiraTransition(
     throw new Error(`Jira transitions lookup failed ${listRes.status}`);
   }
   const data = await listRes.json();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const match = (data.transitions ?? []).find(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (t: any) => t.name?.toLowerCase() === toStatus.toLowerCase()
@@ -248,7 +255,7 @@ export async function fetchJiraIssues(
   assertConn(c);
   const key = projectKey.trim().toUpperCase();
   const jql = `project = "${key}" ORDER BY created ASC`;
-  const data = await jiraGet(c, jql, "summary,description,created,reporter,comment", 50);
+  const data = await jiraGet(c, jql, "summary,description,created,reporter,comment,issuelinks", 50);
   const issues = Array.isArray(data.issues) ? data.issues : [];
   return issues.map((i: unknown) => mapIssue(i, c.baseUrl));
 }

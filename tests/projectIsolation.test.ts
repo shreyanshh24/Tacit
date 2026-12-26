@@ -698,6 +698,62 @@ test("a team admin cannot delete a project in another team", async () => {
   assert.ok(db.prepare("SELECT id FROM projects WHERE id = 200").get());
 });
 
+test("Jira import follows explicit links once, scopes preview, and removes stale links on refresh", async (t) => {
+  const preview = await import("../app/api/agents/[id]/memory/route");
+  const {findScrumDecisionMemory: lookup} = await import("../lib/agents/scrumDecisionMemory");
+  let linked=true;
+  let fields="";
+  const link=(key:string, name="Relates")=>({type:{name},outwardIssue:{key}});
+  t.mock.method(globalThis,"fetch",async (url:string)=>{
+    fields=new URL(url).searchParams.get("fields") ?? "";
+    return Response.json({issues:[
+      {key:"SHARED-1",fields:{summary:"Mention SHARED-4",issuelinks:linked ?
+        [link("SHARED-2"),link("SHARED-2"),link("SHARED-4","Blocks"),link("OTHER-5"),link("SHARED-99")] : []}},
+      {key:"SHARED-2",fields:{summary:"Two",issuelinks:[{type:{name:"Relates"},inwardIssue:{key:"SHARED-3"}}]}},
+      {key:"SHARED-3",fields:{summary:"Three"}},{key:"SHARED-4",fields:{summary:"Four"}},
+    ]});
+  });
+  db.exec(`INSERT INTO decisions(id,project_id,decision,source_ids) VALUES
+    (10,100,'Direct','["SHARED-1"]'), (11,100,'Related','["SHARED-2"]'),
+    (12,100,'Two hops','["SHARED-3"]'),(13,100,'Mention','["SHARED-4"]'),
+    (14,100,'Outside','["OTHER-5"]'),(15,200,'Private','["SHARED-2"]'),
+    (16,100,'Not imported','["SHARED-99"]')`);
+  const refresh=async()=>assert.equal((await jira.POST(request({projectKey:"SHARED"}))).status,200);
+  await refresh();
+  const get=async()=> (await (await preview.GET(new Request("http://localhost/api/agents/1/memory?ticket=SHARED-1"),
+    {params:Promise.resolve({id:"1"})})).json()).decisions;
+  const rows=await get();
+  assert.deepEqual(rows.map((r:{id:number})=>r.id),[10,11]);
+  assert.deepEqual(rows[1].relatedVia,{from:"SHARED-1",to:"SHARED-2"});
+  assert.match(fields,/issuelinks/);
+  assert.deepEqual(lookup(db,100,["SHARED-2"]).map(x=>x.entry.id),[11,12,10]);
+  assert.deepEqual(lookup(db,200,["SHARED-1"]),[]);
+  db.exec("UPDATE documents SET quarantined_at='today' WHERE project_id=100 AND source_id='SHARED-2'");
+  assert.equal((await get()).length,1);
+  db.exec("UPDATE documents SET quarantined_at=NULL WHERE project_id=100");
+  linked=false;
+  await refresh();
+  assert.equal((await get()).length,1);
+  linked=true;
+  await refresh();
+  assert.equal((await get()).length,2);
+  db.exec("UPDATE projects SET jira_base_url='https://changed.example.invalid' WHERE id=100");
+  assert.equal((await get()).length,1);
+});
+
+test("Jira import discards stale documents and links when the project changes connection",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>{
+    db.exec("UPDATE projects SET jira_base_url='https://new.example.invalid' WHERE id=100");
+    return Response.json({issues:[
+      {key:"SHARED-1",fields:{summary:"Stale",issuelinks:[{type:{name:"Relates"},inwardIssue:{key:"SHARED-2"}}]}},
+      {key:"SHARED-2",fields:{summary:"Also stale"}},
+    ]});
+  });
+  assert.equal((await jira.POST(request({projectKey:"SHARED"}))).status,409);
+  assert.deepEqual(db.prepare("SELECT content FROM documents WHERE project_id=100").pluck().all(),["Old local issue"]);
+  assert.equal(db.prepare("SELECT count(*) FROM jira_ticket_links").pluck().get(),0);
+});
+
 test("Jira import replaces a ticket only within the active project", async (t) => {
   t.mock.method(globalThis, "fetch", async (url: string) => {
     assert.equal(new URL(url).origin, "https://jira.example.invalid");

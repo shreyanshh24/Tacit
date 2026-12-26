@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { after, beforeEach, mock, test } from "node:test";
 import { openSqliteFixture } from "./sqliteFixture";
+import { findScrumDecisionMemory } from "../lib/agents/scrumDecisionMemory";
 
 const { db, close } = openSqliteFixture();
 after(close);
@@ -329,6 +330,70 @@ async function reviewPR(prNumber?: number, agentId = 5) {
     reviewing = false;
   }
 }
+
+test("Scrum, Tester and PR Security prompts receive the replacement once and omit old guidance",async()=>{
+  db.exec(`INSERT INTO decisions(id,project_id,title,decision,source_ids) VALUES
+    (91,100,'Retry cap','Retired guidance','["PAY-4"]'),
+    (92,100,'New cap','Current guidance','["PAY-4","OPS-7"]');
+    INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason)
+    VALUES(100,91,92,2,7,'Updated policy')`);
+  for (const prompt of [await runStandup("PAY-4 update"), (await runTester()).prompt, (await reviewPR(13)).prompt]) {
+    assert.doesNotMatch(prompt,/Retired guidance/);
+    assert.equal(prompt.split("Current guidance").length,2);
+  }
+});
+
+test("linked memory is bounded, version-aware and secondary in all three agent prompts",async()=>{
+  db.exec(`INSERT INTO documents(project_id,source,source_id,content) VALUES
+    (100,'jira','PAY-4','a'),(100,'jira','PAY-5','b');
+    INSERT INTO jira_ticket_links(project_id,ticket,related) VALUES(100,'PAY-4','PAY-5');
+    INSERT INTO decisions(id,project_id,decision,source_ids) VALUES
+    (101,100,'Direct rule','["PAY-4","PAY-5"]'),
+    (102,100,'Retired policy','["PAY-5"]'), (103,100,'Older related','["PAY-5"]'),
+    (104,100,'Second related','["PAY-5"]'),(105,100,'Current policy','[]'),
+    (106,100,'Unsafe related','["PAY-5","docs/legacy.md"]');
+    INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason)
+    VALUES(100,102,105,2,7,'Changed')`);
+  for (const prompt of [await runStandup("PAY-4 today"), (await runTester()).prompt, (await reviewPR(13)).prompt]) {
+    assert.match(prompt,/Current policy/);
+    assert.match(prompt,/Second related/);
+    assert.match(prompt,/"relatedVia":\{"from":"PAY-4","to":"PAY-5"\}/);
+    assert.doesNotMatch(prompt,/Older related|Unsafe related|Retired policy/);
+    assert.equal(prompt.split("Direct rule").length,2);
+    assert.ok(prompt.indexOf("Direct rule") < prompt.indexOf("Current policy"));
+  }
+  db.exec(`UPDATE decisions SET decision=replace(hex(zeroblob(500)),'0','界') WHERE id IN (103,104,105)`);
+  const long=(await runTester()).prompt;
+  const preview=findScrumDecisionMemory(db,100,["PAY-4"]);
+  assert.equal(preview.length,2);
+  for (const match of preview) assert.ok(long.includes('"decisionId":'+match.entry.id));
+  db.exec("DELETE FROM jira_ticket_links");
+  const direct=(await runTester()).prompt;
+  const extra=Buffer.byteLength(long)-Buffer.byteLength(direct);
+  assert.ok(extra>0 && extra<=2048);
+});
+
+test("connected retrieval bounds fan-out, preserves the total cap and excludes archived endpoints",()=>{
+  const doc=db.prepare("INSERT INTO documents(project_id,source,source_id,content) VALUES(100,'jira',?,'text')");
+  const edge=db.prepare("INSERT INTO jira_ticket_links(project_id,ticket,related) VALUES(100,'PAY-1',?)");
+  const decide=db.prepare("INSERT INTO decisions(project_id,decision,source_ids) VALUES(100,?,?)");
+  doc.run("PAY-1");
+  for(let i=2;i<=7;i++){
+    doc.run("PAY-"+i);
+    edge.run("PAY-"+i);
+    decide.run("Related "+i,JSON.stringify(["PAY-"+i]));
+  }
+  const read=()=>findScrumDecisionMemory(db,100,["PAY-1"]);
+  assert.deepEqual(read().map(m=>m.entry.decision),["Related 6","Related 5"]);
+  db.exec("UPDATE documents SET source_deleted_at='now' WHERE source_id='PAY-1'");
+  assert.deepEqual(read(),[]);
+  db.exec("UPDATE documents SET source_deleted_at=NULL WHERE source_id='PAY-1'");
+  for(let i=0;i<7;i++) decide.run("Direct "+i,'["PAY-1"]');
+  assert.equal(read().length,8);
+  assert.equal(read().filter(m=>m.relatedVia).length,1);
+  decide.run("Last",'["PAY-1"]');
+  assert.equal(read().filter(m=>m.relatedVia).length,0);
+});
 
 test("PR memory uses only the selected title and head branch in the saved project", async () => {
   db.exec(`

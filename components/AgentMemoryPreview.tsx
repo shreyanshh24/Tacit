@@ -5,7 +5,8 @@ import { useState, type FormEvent } from "react";
 
 interface PreviewResult {
   ticket: string;
-  decisions: { id: number; href: string; title: string; decision: string; savedAt: string | null; outcome: string | null }[];
+  decisions: { id: number; href: string; title: string; decision: string; savedAt: string | null; outcome: string | null;
+    relatedVia?: { from: string; to: string } }[];
 }
 
 export default function AgentMemoryPreview({ agentId }: { agentId: number }) {
@@ -54,6 +55,9 @@ export default function AgentMemoryPreview({ agentId }: { agentId: number }) {
           {result.decisions.map((item) => (
             <li key={item.id} className="text-sm">
               <Link href={item.href} className="text-accent hover:underline">{item.title}</Link>
+              {item.relatedVia && <p className="text-xs text-muted">
+                Related Jira ticket · {item.relatedVia.from} → {item.relatedVia.to}
+              </p>}
               <p className="mt-1 break-words text-ink">{item.decision}</p>
               {(item.savedAt || item.outcome) && (
                 <p className="mt-1 text-xs text-ink">{[item.savedAt, item.outcome].filter(Boolean).join(" · ")}</p>

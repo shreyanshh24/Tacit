@@ -4,6 +4,7 @@ import { embed } from "@/lib/embeddings";
 import { checkJiraIssueVisibility, fetchJiraIssues } from "@/lib/jira";
 import { getSession } from "@/lib/session";
 import { logActivity } from "@/lib/activity";
+import { refreshJiraLinks } from "@/lib/jiraLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,14 +112,19 @@ export async function POST(req: Request) {
       if (keep) updateEmbedding.run(replacement);
       else insert.run(row);
     });
-    let inserted = 0;
+    const embeddings: string[] = [];
     for (const doc of issues) {
-      const embedding = JSON.stringify(await embed(`${doc.title}\n${doc.content}`));
-      replaceIssue.immediate(doc, embedding);
-      inserted++;
+      embeddings.push(JSON.stringify(await embed(`${doc.title}\n${doc.content}`)));
     }
+    const inserted = issues.length;
 
     const retired = db.transaction(() => {
+      const current = db.prepare(`SELECT 1 FROM projects WHERE id=@id AND team_id=@team_id
+        AND owner_member_id=@owner_member_id AND jira_project_key IS @jira_project_key
+        AND jira_base_url IS @jira_base_url AND jira_email IS @jira_email AND jira_token IS @jira_token`).get(project);
+      if (!current) return null;
+      // Publish the documents and their links together, after all async work.
+      issues.forEach((doc,i) => replaceIssue(doc, embeddings[i]));
       const keys = new Set<string>();
       const confirmedAt = new Date().toISOString();
       for (const candidate of candidates) {
@@ -129,8 +135,12 @@ export async function POST(req: Request) {
       }
       for (const source_id of confirmed) recordDeletion.run({ project_id: project.id, source_id, confirmedAt });
       db.prepare("UPDATE projects SET jira_project_key = ? WHERE id = ?").run(upperKey, project.id);
+      refreshJiraLinks(db, project.id, upperKey, issues, confirmed);
       return keys.size;
     }).immediate();
+    if (retired === null) {
+      return NextResponse.json({ error: "Project or Jira connection changed. Import again." }, { status: 409 });
+    }
 
     await logActivity({
       type: "jira_import",
