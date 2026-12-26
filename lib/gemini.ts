@@ -82,11 +82,10 @@ export async function* streamText(prompt: string, systemInstruction?: string) {
 }
 
 /** One-shot JSON helper for extraction / assumptions / interview questions. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function generateJSON(
+export async function generateJSON<T = Record<string, unknown>>(
   prompt: string,
   systemInstruction?: string
-): Promise<any> {
+): Promise<T> {
   assertKey();
   const response = await model.generateContent({
     contents: [{ role: "user", parts: [{ text: prompt }] }],

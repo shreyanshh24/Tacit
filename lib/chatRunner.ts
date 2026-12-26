@@ -160,7 +160,8 @@ async function generate(
         }
       }
     } catch (e) {
-      full += `\n\n⚠ ${friendlyError(e)}`;
+      flush();
+      throw e; // startChatTurn records the failure once, with status 'error'.
     }
   }
 

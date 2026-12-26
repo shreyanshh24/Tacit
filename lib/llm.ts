@@ -171,14 +171,22 @@ export async function* streamText(
   function handleLine(line: string) {
     line = line.trim();
     if (!line) return;
-    let evt: { type?: string; message?: { content?: { type?: string; text?: string }[] } };
+    let evt: { type?: string; error?: string; message?: { content?: { type?: string; text?: string }[] } };
     try {
       evt = JSON.parse(line);
     } catch {
       return;
     }
+    if (evt.error === "authentication_failed") {
+      errorMsg = "Claude authentication failed";
+      return;
+    }
     if (evt.type === "assistant" && evt.message?.content) {
       for (const block of evt.message.content) {
+        if (block.text?.startsWith("Failed to authenticate: OAuth session expired")) {
+          errorMsg = "Claude authentication failed";
+          continue;
+        }
         if (block.type === "text" && block.text && !emitted.has(block.text)) {
           emitted.add(block.text);
           queue.push(block.text);
@@ -205,7 +213,7 @@ export async function* streamText(
   child.on("close", (code) => {
     clearTimeout(timer);
     if (buf.trim()) handleLine(buf);
-    if (code !== 0 && queue.length === 0) {
+    if (code !== 0 && !errorMsg) {
       errorMsg = `claude exited ${code}: ${stderr.slice(0, 300)}`;
     }
     done = true;
@@ -229,6 +237,9 @@ export async function* streamText(
 export function friendlyError(err: unknown): string {
   const msg = String((err as Error)?.message ?? err);
   if (PROVIDER === "gemini") return gemini.friendlyGeminiError(err);
+  if (/OAuth session expired|Claude authentication failed/i.test(msg)) {
+    return "Claude sign-in expired. Run claude auth login on the server and try again.";
+  }
   if (/ENOENT|not found/i.test(msg)) {
     return "The `claude` CLI was not found. Install Claude Code and ensure `claude` is on PATH (Agents/Chat run it locally).";
   }
