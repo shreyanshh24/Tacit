@@ -15,12 +15,25 @@ export default function ProjectSwitcher() {
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    const d = await fetch("/api/projects").then((r) => r.json());
-    setProjects(d.projects ?? []);
-  }
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (open) load();
+    if (!open) return;
+    const controller = new AbortController();
+    fetch("/api/projects", {signal: controller.signal})
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.projects)) throw new Error();
+        if (!controller.signal.aborted) {
+          setProjects(data.projects);
+          setFailed(false);
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) {
+          setProjects([]);
+          setFailed(true);
+        }
+      });
+    return () => controller.abort();
   }, [open]);
 
   async function switchTo(id: number) {
@@ -56,7 +69,7 @@ export default function ProjectSwitcher() {
   }
 
   return (
-    <div className="relative min-w-0">
+    <div className="relative min-w-0" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
@@ -75,7 +88,7 @@ export default function ProjectSwitcher() {
               Projects
             </p>
             <div className="max-h-64 overflow-y-auto py-1">
-              {projects.length === 0 && (
+              {failed ? <p role="alert" className="p-3 text-xs">Could not load projects. Reopen to retry.</p> : projects.length === 0 && (
                 <p className="px-3 py-2 text-[12px] text-muted">Loading…</p>
               )}
               {projects.map((p) => (

@@ -14,19 +14,25 @@ interface ConnStatus {
 export default function JiraPage() {
   const { project } = useSession();
   const [status, setStatus] = useState<ConnStatus | null>(null);
-  const [docCount, setDocCount] = useState<number | null>(null);
-
-  async function load() {
-    const s = await fetch("/api/projects/jira-connect").then((r) => r.json());
-    setStatus(s);
-    const caps = await fetch("/api/capture").then((r) => r.json()).catch(() => ({}));
-    // rough count of jira-sourced docs isn't exposed; show captures as a proxy is misleading,
-    // so we just leave docCount null unless we add an endpoint. Keep simple.
-    void caps;
-    setDocCount(null);
-  }
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    fetch("/api/projects/jira-connect", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (typeof data.connected !== "boolean") throw new Error();
+        if (!controller.signal.aborted) {
+          setStatus(data);
+          setFailed(false);
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) {
+          setStatus(null);
+          setFailed(true);
+        }
+      });
+    return () => controller.abort();
   }, [project?.id]);
 
   return (
@@ -46,7 +52,8 @@ export default function JiraPage() {
             }`}
           />
           <span className="text-sm text-foreground">
-            {status?.connected ? "Connected" : "Not connected"}
+            {failed ? <span role="alert">Could not load Jira status. Reload to try again.</span> :
+              !status ? "Checking connection…" : status.connected ? "Connected" : "Not connected"}
           </span>
           {status?.jira_project_key && (
             <span className="rounded bg-surface px-2 py-0.5 text-[11px] text-ink">
@@ -58,9 +65,6 @@ export default function JiraPage() {
           <p className="mt-2 text-[12px] text-muted">
             {status.jira_base_url} · {status.jira_email}
           </p>
-        )}
-        {docCount != null && (
-          <p className="mt-1 text-[12px] text-muted">{docCount} imported issues in memory</p>
         )}
       </div>
 

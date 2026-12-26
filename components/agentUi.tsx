@@ -1,5 +1,6 @@
 "use client";
 
+import { displayReader } from "@/lib/displayReader";
 import { useEffect, useRef } from "react";
 
 export type AgentType = "scrum" | "tester" | "pr_security" | "pr_quality";
@@ -21,11 +22,19 @@ export const TYPE_DESC: Record<AgentType, string> = {
     "Watches a branch — when a PR targets it, reviews the diff for vulnerabilities and posts a security report on the PR.",
 };
 
+type LocalTestReport = {
+  runner: string;
+  files: string[];
+  passed: number;
+  failed: number;
+  failures: string[];
+};
+
 export interface RunResult {
   verdict?: string;
   severity?: string;
   summary?: string;
-  tests?: string;
+  tests?: string | LocalTestReport | null;
   comment?: string;
   error?: string;
   raw?: string;
@@ -39,6 +48,30 @@ export interface RunResult {
   decisionsRecorded?: number;
   decisionsProposed?: number;
   testOutcomeProposed?: boolean;
+}
+
+export function readRunResult(value: unknown) {
+  const read = displayReader();
+  const r = read.record(value) ?? {};
+  const result = {
+    summary: read.text(r.summary),
+    comment: read.text(r.comment),
+    verdict: read.text(r.verdict),
+    severity: read.text(r.severity),
+    error: read.text(r.error),
+    decisionsRecorded: read.count(r.decisionsRecorded),
+    decisionsProposed: read.count(r.decisionsProposed),
+    testOutcomeProposed: r.testOutcomeProposed === true,
+    tests: r.tests,
+    findings: r.findings == null ? undefined : read.rows(r.findings).map(f => ({
+      title: read.text(f.title), severity: read.text(f.severity),
+      location: read.text(f.location), detail: read.text(f.detail),
+    })),
+    updates: r.updates == null ? undefined : read.rows(r.updates).map(u => ({
+      ticketKey: read.text(u.ticketKey), summary: read.text(u.summary), comment: read.text(u.comment),
+    })),
+  };
+  return { ...result, incomplete: read.incomplete };
 }
 
 export type Tone = "green" | "red" | "amber" | "blue" | "gray";
@@ -101,12 +134,25 @@ export function currentPhase(log: string): string {
 
 /** Non-technical live view: each test is a card that fills in pass/fail. */
 export function TestGrid({
-  tests,
+  tests: rawTests,
   running,
 }: {
   tests: TestCase[];
   running: boolean;
 }) {
+  const read = displayReader();
+  const tests: TestCase[] = [];
+  for (const row of read.rows(rawTests)) {
+    const { name, status } = row;
+    if (typeof name !== "string" ||
+      (status !== "pass" && status !== "fail" && status !== "pending" && status !== "running")) {
+      read.invalid();
+      continue;
+    }
+    tests.push({ name, status, detail: read.text(row.detail) });
+  }
+  const warning = read.incomplete && <p className="text-xs text-warning">Some test details are unavailable.</p>;
+  if (!tests.length && warning) return warning;
   const passed = tests.filter((t) => t.status === "pass").length;
   const failed = tests.filter((t) => t.status === "fail").length;
   const pending = tests.filter(
@@ -129,6 +175,7 @@ export function TestGrid({
 
   return (
     <div>
+      {warning}
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
         <span className="rounded-full bg-success/12 px-2.5 py-1 font-medium text-success">
           ✓ {passed} passed
@@ -307,8 +354,39 @@ function LogLine({ line }: { line: string }) {
 }
 
 /** Render the structured result of a finished run (all three agent types). */
+function TestEvidence({ tests }: { tests: unknown }) {
+  if (!tests) return null;
+  if (typeof tests === "string") return <p className="text-[12px] text-ink">{tests}</p>;
+
+  // Saved run JSON can predate the current report format.
+  const read = displayReader();
+  const report = read.record(tests);
+  const runner = read.text(report?.runner);
+  const files = read.strings(report?.files);
+  const failures = read.strings(report?.failures);
+  const passed = read.count(report?.passed);
+  const failed = read.count(report?.failed);
+  if (!runner || !files || !failures || passed == null || failed == null) {
+    return <p className="text-xs text-muted">Test details unavailable for this run.</p>;
+  }
+
+  return (
+    <section className="space-y-2 break-words text-xs text-ink">
+      <p className="font-medium">Local tests · {runner} · {passed} passed, {failed} failed</p>
+      <ul className="font-mono">
+        {files.map((file, i) => <li key={i}>{file}</li>)}
+      </ul>
+      {failures.length > 0 && (
+        <ul aria-label="Failed tests" className="list-inside list-disc text-danger">
+          {failures.map((name, i) => <li key={i}>{name}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function ResultView({
-  res,
+  res: raw,
   jira_ref,
   pr_ref,
 }: {
@@ -316,7 +394,8 @@ export function ResultView({
   jira_ref?: string | null;
   pr_ref?: string | null;
 }) {
-  if (!res) return null;
+  if (!raw) return null;
+  const res = readRunResult(raw);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -338,8 +417,9 @@ export function ResultView({
         )}
       </div>
 
+      {res.incomplete && <p className="text-xs text-warning">Some result details are unavailable.</p>}
       {res.summary && <p className="text-[13px] text-foreground">{res.summary}</p>}
-      {res.tests && <p className="text-[12px] text-ink">{res.tests}</p>}
+      <TestEvidence tests={res.tests} />
       {res.error && <p className="text-[12px] text-danger">⚠ {res.error}</p>}
 
       {res.findings && res.findings.length > 0 && (

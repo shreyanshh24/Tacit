@@ -1,5 +1,7 @@
 "use client";
 
+import RecordBoundary from "@/components/RecordBoundary";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -10,6 +12,7 @@ import {
   Badge,
   sevTone,
   RunResult,
+  readRunResult,
 } from "@/components/agentUi";
 
 interface LastRun {
@@ -93,16 +96,17 @@ export default function AgentsPage() {
           <p className="text-sm text-muted">No agents yet. Create one to get started.</p>
         ) : (
           agents.map((a) => (
-            <AgentCard
-              key={a.id}
-              agent={a}
-              onOpen={() => router.push(`/agents/${a.id}`)}
-              onRun={() =>
-                router.push(
-                  a.type === "scrum" || a.type === "pr_quality" ? `/agents/${a.id}` : `/agents/${a.id}?run=1`
-                )
-              }
-            />
+            <RecordBoundary key={a.id} label="agent">
+              <AgentCard
+                agent={a}
+                onOpen={() => router.push(`/agents/${a.id}`)}
+                onRun={() =>
+                  router.push(
+                    a.type === "scrum" || a.type === "pr_quality" ? `/agents/${a.id}` : `/agents/${a.id}?run=1`
+                  )
+                }
+              />
+            </RecordBoundary>
           ))
         )}
       </div>
@@ -120,7 +124,7 @@ function AgentCard({
   onRun: () => void;
 }) {
   const run = agent.last_run;
-  const res = run?.result;
+  const res = run?.result ? readRunResult(run.result) : null;
   const watchInfo =
     agent.type === "pr_security"
       ? `watching ${String(agent.config.baseBranch || agent.config.branch || "main")}`
@@ -174,6 +178,7 @@ function AgentCard({
           {res?.severity && <Badge tone={sevTone(res.severity)}>severity: {res.severity}</Badge>}
           {run.jira_ref && <span className="text-[11px] text-info">→ {run.jira_ref}</span>}
           {run.pr_ref && <span className="text-[11px] text-info">→ PR #{run.pr_ref}</span>}
+          {res?.incomplete && <span className="text-xs text-warning">Some result details are unavailable.</span>}
           {res?.summary && (
             <span className="w-full text-[12px] text-ink">{res.summary}</span>
           )}

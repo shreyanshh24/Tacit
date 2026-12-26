@@ -7,6 +7,7 @@ import { useSession, Member } from "@/components/SessionProvider";
 export default function SettingsPage() {
   const { team, member, project, isOwner, demo, refresh } = useSession();
   const [members, setMembers] = useState<Member[]>([]);
+  const [membersFailed, setMembersFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const isAdmin = member?.role === "Admin";
 
@@ -14,14 +15,23 @@ export default function SettingsPage() {
     if (!team) return;
     const res = await fetch(`/api/teams/${team.id}/members`, {signal});
     const data = await res.json();
-    return data.members ?? [];
+    if (!res.ok || !Array.isArray(data.members)) throw new Error("Could not load members");
+    return data.members;
   }, [team]);
 
   useEffect(() => {
     const controller = new AbortController();
     loadMembers(controller.signal).then(rows => {
-      if (!controller.signal.aborted) setMembers(rows ?? []);
-    }).catch(() => { if (!controller.signal.aborted) setMembers([]); });
+      if (!controller.signal.aborted) {
+        setMembers(rows ?? []);
+        setMembersFailed(false);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setMembers([]);
+        setMembersFailed(true);
+      }
+    });
     return () => controller.abort();
   }, [loadMembers]);
 
@@ -37,7 +47,7 @@ export default function SettingsPage() {
       if (self) {
         await refresh(); // dropped back to member picker
       } else {
-        setMembers(await loadMembers() ?? []);
+        setMembers(await loadMembers().catch(() => { setMembersFailed(true); return []; }) ?? []);
       }
     } finally {
       setBusy(null);
@@ -110,7 +120,7 @@ export default function SettingsPage() {
       {/* Members */}
       <section className="mb-10">
         <p className="mb-3 text-[11px] font-medium uppercase tracking-widest text-muted">
-          Members ({members.length})
+          {membersFailed ? <span role="alert">Could not load members. Reload to try again.</span> : `Members (${members.length})`}
         </p>
         <div className="space-y-2">
           {members.map((m) => {

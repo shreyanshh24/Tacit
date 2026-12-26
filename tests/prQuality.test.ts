@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ResultView } from "../components/agentUi";
 import assert from "node:assert/strict";
 import { after, beforeEach, mock, test } from "node:test";
 import { openSqliteFixture } from "./sqliteFixture";
@@ -77,6 +80,9 @@ test("Antigravity selects only tracked candidates and the actual local failure r
   localReview();
   const row=await run();
   assert.equal(row.status,"done",row.log);
+  const html = renderToStaticMarkup(createElement(ResultView, { res: JSON.parse(row.result) }));
+  assert.match(html, /Local tests · node --test · 1 passed, 1 failed/);
+  assert.match(html, /fee.test.cjs/);
   assert.equal(cliCalls,2);
   assert.match(reviewPrompts[1],/boundary/);
   assert.doesNotMatch(reviewPrompts[1],/private stack/);

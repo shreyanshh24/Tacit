@@ -30,9 +30,14 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
   const [deletedKeys, setDeletedKeys] = useState("");
   const deletionHelpId = useId();
 
-  const loadStatus = useCallback(async () => {
-    const res = await fetch("/api/projects/jira-connect");
+  async function loadStatus(signal?: AbortSignal): Promise<ConnStatus> {
+    const res = await fetch("/api/projects/jira-connect", { signal });
     const data = await res.json();
+    if (!res.ok || typeof data.connected !== "boolean") throw new Error("Jira settings unavailable");
+    return data;
+  }
+
+  const showStatus = useCallback((data: ConnStatus) => {
     setStatus(data);
     if (data.jira_base_url) setBaseUrl(data.jira_base_url);
     if (data.jira_email) setEmail(data.jira_email);
@@ -40,8 +45,15 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
   }, []);
 
   useEffect(() => {
-    if (open && !status) loadStatus();
-  }, [open, status, loadStatus]);
+    if (!open || status) return;
+    const controller = new AbortController();
+    loadStatus(controller.signal).then(data => {
+      if (!controller.signal.aborted) showStatus(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setConnectMsg("Jira settings unavailable. Reload to try again.");
+    });
+    return () => controller.abort();
+  }, [open, status, showStatus]);
 
   async function connect() {
     if (connecting) return;
@@ -61,7 +73,7 @@ export default function ConnectJira({ defaultOpen = false }: { defaultOpen?: boo
           : "✓ Connection saved."
       );
       setToken("");
-      await loadStatus();
+      showStatus(await loadStatus());
       refresh();
     } catch (e) {
       setConnectMsg(`✕ ${String((e as Error).message ?? e)}`);

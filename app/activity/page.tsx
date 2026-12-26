@@ -55,21 +55,19 @@ export default function ActivityPage() {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await fetch("/api/activities");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load activity");
-      setActivities(data.activities);
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    }
-  }, []);
-
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/activities", { signal: controller.signal })
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.activities)) throw new Error(data.error || "Failed to load activity");
+        if (!controller.signal.aborted) setActivities(data.activities);
+      })
+      .catch(e => {
+        if (!controller.signal.aborted) setError(String(e.message ?? e));
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!team) return;

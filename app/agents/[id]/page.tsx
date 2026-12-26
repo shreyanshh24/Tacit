@@ -1,5 +1,7 @@
 "use client";
 
+import RecordBoundary from "@/components/RecordBoundary";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -56,16 +58,21 @@ export default function AgentDetailPage() {
   const [starting, setStarting] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [failedRun, setFailedRun] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const autoStarted = useRef(false);
 
   const loadAgent = useCallback(async () => {
-    const response = await fetch(`/api/agents/${id}`);
-    if (response.status === 404) {
+    const response = await fetch(`/api/agents/${id}`).catch(() => null);
+    if (response?.status === 404) {
       router.replace("/agents");
       return {};
     }
-    const d = await response.json();
-    if (d.agent) setAgent(d.agent);
+    const d = response?.ok ? await response.json().catch(() => null) : null;
+    setLoadFailed(!d?.agent);
+    if (!d?.agent) return {};
+    setAgent(d.agent);
     if (d.runs) setRuns(d.runs);
     return d;
   }, [id, router]);
@@ -141,12 +148,15 @@ export default function AgentDetailPage() {
         .then((r) => r.json())
         .catch(() => null);
       if (stop) return;
-      if (d?.run) {
-        setRun(d.run);
-        if (d.run.status !== "running") {
-          await loadAgent();
-          return;
-        }
+      if (!d?.run) {
+        setFailedRun(activeRunId);
+        return;
+      }
+      setFailedRun(null);
+      setRun(d.run);
+      if (d.run.status !== "running") {
+        await loadAgent();
+        return;
       }
       t = setTimeout(loop, 800);
     };
@@ -155,7 +165,7 @@ export default function AgentDetailPage() {
       stop = true;
       clearTimeout(t);
     };
-  }, [activeRunId, id, loadAgent]);
+  }, [activeRunId, id, loadAgent, retry]);
 
   // Idle detection: pick up a watcher-triggered run while sitting on the page.
   useEffect(() => {
@@ -172,6 +182,9 @@ export default function AgentDetailPage() {
     return () => clearInterval(iv);
   }, [id, run?.status, activeRunId]);
 
+  if (!agent && loadFailed) {
+    return <p role="alert" className="p-6">Could not load agent. Return to Agents and reopen it to try again.</p>;
+  }
   if (!agent) {
     return (
       <div className="mx-auto w-full max-w-3xl px-6 py-8 text-sm text-muted">
@@ -252,6 +265,13 @@ export default function AgentDetailPage() {
           )}
         </div>
 
+        {failedRun !== null && failedRun === activeRunId && (
+          <p role="alert" className="mb-3 text-sm text-warning">
+            Could not refresh this run.{" "}
+            <button className="underline" onClick={() => setRetry(n => n + 1)}>Retry loading run</button>
+          </p>
+        )}
+
         {/* Friendly "what's happening now" banner */}
         {run && run.status === "running" && currentPhase(run.log || "") && (
           <div className="mb-3 flex items-center gap-2 rounded-lg border border-accent-line bg-accent-soft px-3 py-2 text-[13px] text-accent">
@@ -263,7 +283,9 @@ export default function AgentDetailPage() {
         {agent.type === "tester" ? (
           run ? (
             <>
-              <TestGrid tests={run.tests || []} running={run.status === "running"} />
+              <RecordBoundary key={run.id} label="test list">
+                <TestGrid tests={run.tests || []} running={run.status === "running"} />
+              </RecordBoundary>
               <LogToggle
                 show={showLog}
                 onToggle={() => setShowLog((s) => !s)}
@@ -317,7 +339,9 @@ export default function AgentDetailPage() {
         {run?.result && (
           <div className="mt-4 rounded-xl border border-line bg-surface p-4">
             <h3 className="mb-2 text-[12px] font-medium text-ink">Result</h3>
-            <ResultView res={run.result} jira_ref={run.jira_ref} pr_ref={run.pr_ref} />
+            <RecordBoundary key={run.id} label="result">
+              <ResultView res={run.result} jira_ref={run.jira_ref} pr_ref={run.pr_ref} />
+            </RecordBoundary>
           </div>
         )}
       </div>
@@ -330,7 +354,7 @@ export default function AgentDetailPage() {
             {runs.map((r) => (
               <button
                 key={r.id}
-                onClick={() => setActiveRunId(r.id)}
+                onClick={() => { if (r.id !== activeRunId) setRun(null); setActiveRunId(r.id); }}
                 className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] ${
                   r.id === activeRunId
                     ? "border-accent-line bg-accent-soft"

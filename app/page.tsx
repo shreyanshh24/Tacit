@@ -1,11 +1,13 @@
 "use client";
 
+import RecordBoundary from "@/components/RecordBoundary";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import CitationText from "@/components/CitationText";
 import ConnectJira from "@/components/ConnectJira";
 import SourceReview from "@/components/SourceReview";
-import DecisionSources from "@/components/DecisionSources";
+import { AssumptionCards, DecisionCards } from "@/components/ChatCards";
 import { useSources, type SourceDoc } from "@/components/SourcesProvider";
 import { useSession } from "@/components/SessionProvider";
 import type { HistoryFlag } from "@/lib/sourceAudit";
@@ -110,6 +112,8 @@ export default function ChatPage() {
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showHints, setShowHints] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [messageError, setMessageError] = useState(false);
 
   useEffect(() => {
     activeIdRef.current = activeId;
@@ -131,10 +135,18 @@ export default function ChatPage() {
   }, [messages]);
 
   const loadConversations = useCallback(async () => {
-    const d = await fetch("/api/conversations").then((r) => r.json());
-    const list: Conversation[] = d.conversations ?? [];
-    setConversations(list);
-    return list;
+    try {
+      const response = await fetch("/api/conversations");
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!Array.isArray(data.conversations)) throw new Error();
+      setConversations(data.conversations);
+      setHistoryError(false);
+      return data.conversations as Conversation[];
+    } catch {
+      setHistoryError(true);
+      return [];
+    }
   }, []);
 
   // Fetch the active conversation; keep polling while any message is streaming
@@ -142,9 +154,11 @@ export default function ChatPage() {
   const refresh = useCallback(
     async (id: number) => {
       const d = await fetch(`/api/conversations/${id}`)
-        .then((r) => r.json())
+        .then((r) => r.ok ? r.json() : null)
         .catch(() => null);
-      if (!d || activeIdRef.current !== id) return;
+      if (activeIdRef.current !== id) return;
+      setMessageError(!Array.isArray(d?.messages));
+      if (!Array.isArray(d?.messages)) return;
       setMessages(d.messages ?? []);
       if ((d.messages ?? []).some((m: Msg) => m.status === "streaming")) {
         if (pollRef.current) clearTimeout(pollRef.current);
@@ -188,6 +202,7 @@ export default function ChatPage() {
   }, []);
 
   function newChat() {
+    setMessageError(false);
     if (pollRef.current) clearTimeout(pollRef.current);
     activeIdRef.current = null;
     answerAnchorRef.current = null;
@@ -304,6 +319,8 @@ export default function ChatPage() {
         </div>
 
         <div ref={scrollRef} className="chat-scroll">
+          {historyError && <p role="alert">Could not load conversations. Reload to try again.</p>}
+          {messageError && <p role="alert">Could not load this conversation. Reload to try again.</p>}
           {empty ? (
             <div className="chat-welcome">
               <div className="chat-intro">
@@ -339,11 +356,12 @@ export default function ChatPage() {
             </div>
           ) : (
             messages.map((m, i) => (
-              <MessageView
-                key={m.id ?? `tmp-${i}`}
-                msg={m}
-                streaming={m.role === "assistant" && m.status === "streaming"}
-              />
+              <RecordBoundary key={m.id ?? `tmp-${i}`} label="message">
+                <MessageView
+                  msg={m}
+                  streaming={m.role === "assistant" && m.status === "streaming"}
+                />
+              </RecordBoundary>
             ))
           )}
         </div>
@@ -462,10 +480,10 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
         </div>
 
         {msg.cards?.type === "assumptions" && (
-          <AssumptionCards items={msg.cards.items as AssumptionItem[]} />
+          <AssumptionCards items={msg.cards.items} />
         )}
         {msg.cards?.type === "decisions" && (
-          <DecisionCards items={msg.cards.items as DecisionItem[]} />
+          <DecisionCards items={msg.cards.items} />
         )}
 
         <SourceReview
@@ -500,89 +518,6 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-interface AssumptionItem {
-  text: string;
-  why_load_bearing: string;
-  risk: string;
-  stated_or_implicit: string;
-}
-
-function AssumptionCards({ items }: { items: AssumptionItem[] }) {
-  const riskColor: Record<string, string> = {
-    high: "bg-danger/12 text-danger",
-    medium: "bg-warning/12 text-warning",
-    low: "bg-success/12 text-success",
-  };
-  return (
-    <div className="space-y-2">
-      {items.map((a, i) => (
-        <div key={i} className="rounded-xl border border-line bg-surface p-3">
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-[13px] font-medium text-foreground">{a.text}</p>
-            <div className="flex shrink-0 gap-1">
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${riskColor[a.risk] ?? "bg-surface text-ink"}`}>
-                {a.risk}
-              </span>
-              <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
-                {a.stated_or_implicit}
-              </span>
-            </div>
-          </div>
-          {a.why_load_bearing && (
-            <p className="mt-1.5 text-[12px] text-ink">
-              <span className="text-muted">If false: </span>
-              {a.why_load_bearing}
-            </p>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-interface DecisionItem {
-  id?: number;
-  title: string;
-  decision: string;
-  reasoning: string;
-  outcome: string;
-  alternatives?: { option?: string; why_rejected?: string }[];
-  people?: { name?: string; role_in_decision?: string }[];
-  source_ids?: string[];
-}
-
-function DecisionCards({ items }: { items: DecisionItem[] }) {
-  const outcomeColor: Record<string, string> = {
-    killed: "bg-danger/12 text-danger",
-    failed: "bg-danger/12 text-danger",
-    succeeded: "bg-success/12 text-success",
-    active: "bg-info/12 text-info",
-    unknown: "bg-surface text-ink",
-  };
-  if (!items.length) return null;
-  return (
-    <div className="space-y-2">
-      {items.map((d, i) => (
-        <div key={i} className="rounded-xl border border-line bg-surface p-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold text-foreground">{d.title}</p>
-            {d.outcome && (
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${outcomeColor[d.outcome] ?? "bg-surface text-ink"}`}>
-                {d.outcome}
-              </span>
-            )}
-          </div>
-          {d.decision && <p className="mt-1 text-[12px] text-ink">{d.decision}</p>}
-          {d.reasoning && <p className="mt-1 text-[12px] text-muted">{d.reasoning}</p>}
-          {typeof d.id === "number" && d.source_ids?.length ? (
-            <div className="mt-3"><DecisionSources decisionId={d.id} sourceIds={d.source_ids} /></div>
-          ) : null}
-        </div>
-      ))}
     </div>
   );
 }
