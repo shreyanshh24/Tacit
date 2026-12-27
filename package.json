@@ -12,7 +12,9 @@
     "setup": "tsx scripts/setup.ts",
     "eval:scrum-memory": "tsx scripts/eval-scrum-memory.ts",
     "bench:retrieval": "tsx scripts/bench-retrieval.ts",
-    "test:browser": "node e2e/run.mjs"
+    "test:browser": "node e2e/run.mjs",
+    "bench:chat": "tsx scripts/bench-chat.ts",
+    "bench:concurrency": "tsx scripts/bench-concurrency.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",
