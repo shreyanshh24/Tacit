@@ -19,4 +19,9 @@ db.exec(`
 `);
 db.prepare("INSERT INTO auth_sessions VALUES(?,1,1,?)")
   .run(createHash("sha256").update(process.env.TEST_SESSION).digest("hex"),Date.now()+3600000);
+db.prepare("INSERT INTO chat_messages(conversation_id,role,content,meta) VALUES(1,'assistant',?,?)")
+  .run("Plans [UPLOAD-3, UPLOAD-4]", JSON.stringify({sources:[
+    {source_id:"UPLOAD-3",source:"upload",content:"Old plan"},
+    {source_id:"UPLOAD-4",source:"upload",content:"New plan"},
+  ]}));
 db.close();

@@ -14,6 +14,8 @@ export default function ProjectSwitcher() {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [createError, setCreateError] = useState("");
 
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -45,18 +47,36 @@ export default function ProjectSwitcher() {
     await setSession({ projectId: id });
   }
 
-  async function newProject() {
-    const name = window.prompt("New project name");
-    if (!name?.trim()) return;
+  async function newProject(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = draft?.trim();
+    if (!name || busy) return;
     setBusy(true);
-    const d = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim() }),
-    }).then((r) => r.json());
-    setBusy(false);
-    setOpen(false);
-    if (d.project?.id) await setSession({ projectId: d.project.id });
+    setCreateError("");
+    try {
+      const response = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.project?.id) {
+        setCreateError(typeof data.error === "string" ? data.error : "Could not create project. Try again.");
+        return;
+      }
+      setDraft(null);
+      setProjects(rows => [...rows, data.project]);
+      try {
+        await switchTo(data.project.id);
+      } catch {
+        setCreateError("Project created. Select it from the list to open it.");
+        setOpen(true);
+      }
+    } catch {
+      setCreateError("Could not confirm creation. Check the project list before retrying.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function loadSample() {
@@ -112,13 +132,32 @@ export default function ProjectSwitcher() {
               ))}
             </div>
             <div className="border-t border-line">
+              {createError && <p role="alert" className="px-3 pt-2 text-xs text-danger">{createError}</p>}
+              {draft !== null ? (
+                <form onSubmit={newProject} className="space-y-2 p-3">
+                  <label className="block text-xs font-medium">
+                    Project name
+                    <input autoFocus required value={draft} disabled={busy}
+                      onChange={e => setDraft(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-line-strong bg-surface px-2 py-2 text-sm text-foreground" />
+                  </label>
+                  <div className="flex justify-end gap-3 text-sm">
+                    <button type="button" disabled={busy} onClick={() => { setDraft(null); setCreateError(""); }}>Cancel</button>
+                    <button type="submit" disabled={busy || !draft.trim()}
+                      className="rounded-md bg-accent px-3 py-1.5 text-accent-ink disabled:opacity-50">
+                      {busy ? "Creating…" : "Create"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
               <button
-                onClick={newProject}
+                onClick={() => { setCreateError(""); setDraft(""); }}
                 disabled={busy}
                 className="block w-full px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-50"
               >
                 + New project
               </button>
+              )}
               <button
                 onClick={loadSample}
                 disabled={busy}

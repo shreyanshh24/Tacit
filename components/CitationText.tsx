@@ -19,35 +19,43 @@ export default function CitationText({
   sources?: readonly SourceDoc[] | null;
   onOpen: (source: SourceDoc) => void;
 }) {
+  function chip(id: string, key: string) {
+    const matches = sources?.filter((source) => source.source_id === id);
+    const source = matches?.length === 1 ? matches[0] : undefined;
+    const available = source !== undefined && !source.unavailable_reason && source.content != null;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => { if (available) onOpen(source); }}
+        disabled={!available}
+        className={`mx-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 align-baseline text-[12px] font-medium transition-colors ${
+          available
+            ? "cursor-pointer bg-accent-soft text-accent hover:bg-hover"
+            : "cursor-default bg-surface text-ink"
+        }`}
+        title={available ? "View saved source" : source?.unavailable_reason ?? "No unique saved source for this citation"}
+      >
+        {id}
+      </button>
+    );
+  }
+
   const renderInline = (s: string, keyBase: string): React.ReactNode[] => {
     // Split on **bold** and [citation] tokens, keeping delimiters.
     const parts = s.split(/(\*\*[^*]+\*\*|\[[^\]\n]+\])/g);
     return parts.map((part, i) => {
       const bold = part.match(/^\*\*([^*]+)\*\*$/);
-      if (bold) return <strong key={`${keyBase}-${i}`}>{bold[1]}</strong>;
+      if (bold) return <strong key={`${keyBase}-${i}`}>{renderInline(bold[1], keyBase + "-bold-" + i)}</strong>;
 
       const cite = part.match(/^\[([^\]\n]+)\]$/);
       if (cite) {
         const id = cite[1].trim();
-        const matches = sources?.filter((source) => source.source_id === id);
-        const source = matches?.length === 1 ? matches[0] : undefined;
-        const available = source !== undefined && !source.unavailable_reason && source.content != null;
-        return (
-          <button
-            key={`${keyBase}-${i}`}
-            type="button"
-            onClick={() => { if (available) onOpen(source); }}
-            disabled={!available}
-            className={`mx-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 align-baseline text-[12px] font-medium transition-colors ${
-              available
-                ? "cursor-pointer bg-accent-soft text-accent hover:bg-hover"
-                : "cursor-default bg-surface text-ink"
-            }`}
-            title={available ? "View saved source" : source?.unavailable_reason ?? "No unique saved source for this citation"}
-          >
-            {id}
-          </button>
-        );
+        const key = keyBase + "-" + i;
+        // An exact path wins because a filename may itself contain commas.
+        if (sources?.some(source => source.source_id === id)) return chip(id, key);
+        return id.split(",").map(value => value.trim()).filter(Boolean)
+          .map((value, index) => chip(value, key + "-" + index));
       }
       return <span key={`${keyBase}-${i}`}>{part}</span>;
     });

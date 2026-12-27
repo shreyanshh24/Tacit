@@ -100,3 +100,47 @@ test("project switcher reports unavailable projects and recovers on reopen",asyn
   await toggle.click();
   await expect(page.getByText("Sibling",{exact:true})).toBeVisible();
 });
+
+test("new project works without native prompts and keeps the name after a failed save", async ({page}) => {
+  await page.addInitScript(() => {
+    window.prompt = () => { throw new Error("prompt() is not supported."); };
+  });
+  await page.goto("/");
+  const toggle = page.getByTitle("Switch project");
+  await toggle.click();
+  const add = page.getByRole("button", {name:"+ New project", exact:true});
+  await add.click();
+  const name = page.getByRole("textbox", {name:"Project name"});
+  await expect(name).toBeFocused();
+  await name.fill("   ");
+  const create = page.getByRole("button", {name:"Create",exact:true});
+  await expect(create).toBeDisabled();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await add.click();
+  await name.fill("Alpha workspace");
+  await page.route("**/api/projects", route => route.request().method()==="POST"
+    ? route.fulfill({status:503,json:{error:"Try later"}}) : route.fallback());
+  await create.click();
+  await expect(page.getByText("Try later")).toBeVisible();
+  await expect(name).toHaveValue("Alpha workspace");
+  await page.unroute("**/api/projects");
+  await create.click();
+  await expect(toggle).toContainText("Alpha workspace");
+  await page.reload();
+  await expect(toggle).toContainText("Alpha workspace");
+  await toggle.click();
+  await page.getByRole("button",{name:/Browser Lab/}).click();
+  await expect(toggle).toContainText("Browser Lab");
+});
+
+test("both inline citations reopen their own saved text after reload", async ({page})=>{
+  await page.goto("/");
+  await page.reload();
+  const dialog = page.getByRole("dialog",{name:"Source document"});
+  for (const [id,body] of [["UPLOAD-3","Old plan"],["UPLOAD-4","New plan"]]) {
+    await page.getByRole("button",{name:id, exact:true}).click({timeout:3500});
+    await expect(dialog.getByText(body,{exact:true})).toBeVisible();
+    await dialog.getByRole("button",{name:"Close"}).click();
+    await expect(dialog).toBeHidden();
+  }
+});
