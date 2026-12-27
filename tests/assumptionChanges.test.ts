@@ -52,8 +52,8 @@ test("only a changed dependency flags the original assumption on the latest vers
   assert.deepEqual(await warnings(), []);
   const second = revise(1);
   const expected = (current:number) => [
-    {current, assumptionId:1, text:"Free delivery still applies", ticket:"PAY-7", via:"PAY-4", originalId:1},
-    {current, assumptionId:2, text:"PAY-4 direct", ticket:"PAY-4", via:null, originalId:1},
+    {current, assumptionId:1, text:"Free delivery still applies", ticket:"PAY-7", via:"PAY-4", originalId:1, resolution:null},
+    {current, assumptionId:2, text:"PAY-4 direct", ticket:"PAY-4", via:null, originalId:1, resolution:null},
   ];
   assert.deepEqual(await warnings(), expected(second));
   assert.deepEqual(db.prepare("SELECT * FROM assumptions").all(), saved);

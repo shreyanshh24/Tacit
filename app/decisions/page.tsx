@@ -12,6 +12,15 @@ import { reviewTargetId } from "@/lib/reviewLinks";
 
 import type { AssumptionWarning } from "@/lib/assumptionChanges";
 
+// Kept local so this client component never imports the server-only
+// assumptionChanges module (which pulls in the DB driver).
+const RESOLUTION_STATES = ["valid", "needs-revision", "invalid"] as const;
+const statusLabel: Record<(typeof RESOLUTION_STATES)[number], string> = {
+  valid: "Valid",
+  "needs-revision": "Needs revision",
+  invalid: "Invalid",
+};
+
 interface Alternative {
   option?: string;
   why_rejected?: string;
@@ -52,6 +61,7 @@ export default function DecisionsPage() {
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [extractionSummary, setExtractionSummary] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
 
   const load = useCallback((signal?: AbortSignal) =>
     fetchDecisions(signal).then(rows => {
@@ -62,6 +72,23 @@ export default function DecisionsPage() {
     }).catch(e => {
       if (!signal?.aborted) setError(String(e.message ?? e));
     }), []);
+
+  const resolveWarning = useCallback(async (assumptionId: number, decisionId: number, status: string) => {
+    setResolving(true);
+    try {
+      const res = await fetch("/api/assumptions/resolve", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assumptionId, decisionId, status }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Could not save the review.");
+      }
+      await load();
+    } finally {
+      setResolving(false);
+    }
+  }, [load]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -163,16 +190,32 @@ export default function DecisionsPage() {
               </div>
               {d.decision && <p className="mt-2 text-sm text-foreground">{d.decision}</p>}
               <DecisionVersions item={d} decisions={decisions} reload={load} />
-              {d.assumptionWarnings?.map(w => (
-                <aside key={w.assumptionId} className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-                  <strong>Recheck this assumption</strong>
-                  <p className="my-1">{w.text}</p>
-                  <p className="text-xs text-muted">
-                    {w.ticket}{w.via && " → " + w.via} · This decision changed since the plan was saved.{" "}
-                    <a className="underline" href={"#decision-" + w.originalId}>Compare original decision</a>
-                  </p>
-                </aside>
-              ))}
+              {d.assumptionWarnings?.map(w => {
+                const resolved = w.resolution;
+                return (
+                  <aside key={w.assumptionId} className={`mt-3 rounded-lg border p-3 text-sm ${
+                    resolved ? "border-line bg-hover/40" : "border-warning/40 bg-warning/10"
+                  }`}>
+                    <strong>{resolved ? `Assumption marked ${statusLabel[resolved.status]}` : "Recheck this assumption"}</strong>
+                    <p className="my-1">{w.text}</p>
+                    <p className="text-xs text-muted">
+                      {w.ticket}{w.via && " → " + w.via} · This decision changed since the plan was saved.{" "}
+                      <a className="underline" href={"#decision-" + w.originalId}>Compare original decision</a>
+                      {resolved?.reviewedBy && ` · reviewed by ${resolved.reviewedBy}`}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      {RESOLUTION_STATES.map(st => (
+                        <button key={st} type="button" disabled={resolving}
+                          aria-pressed={resolved?.status === st}
+                          onClick={() => resolveWarning(w.assumptionId, d.id, st)}
+                          className="rounded-md border border-line-strong px-2.5 py-1 text-xs aria-pressed:bg-accent aria-pressed:text-accent-ink disabled:opacity-50">
+                          {statusLabel[st]}
+                        </button>
+                      ))}
+                    </div>
+                  </aside>
+                );
+              })}
               {d.supersededBy && d.outcome && (
                 <p className="mt-1 text-xs text-muted">Recorded outcome at the time · {d.outcome}</p>
               )}
