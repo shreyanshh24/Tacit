@@ -14,8 +14,17 @@ export interface LogActivityOpts {
  * Returns the new activity id (or null).
  */
 export async function logActivity(opts: LogActivityOpts): Promise<number | null> {
+  // Resolving the session reads request cookies. Outside a request scope — a
+  // scheduled/headless agent run, a background task, a test — there is no one
+  // to attribute the activity to, so skip quietly rather than logging an error
+  // on every such run. A genuine DB failure below is still surfaced.
+  let session;
   try {
-    const session = await getSession();
+    session = await getSession();
+  } catch {
+    return null;
+  }
+  try {
     const db = getDb();
     const res = db
       .prepare(

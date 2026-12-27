@@ -6,6 +6,7 @@
 
 import { getDb } from "./db";
 import { streamText, friendlyError } from "./llm";
+import { streamWithTiming, type StreamTiming } from "./genTiming";
 import { classify, parseSlash, MODES } from "./chatRouter";
 import {
   runMemory,
@@ -36,6 +37,7 @@ export async function startChatTurn(opts: {
 }): Promise<StartedTurn> {
   const db = getDb();
   const { message, session } = opts;
+  const started = performance.now();
 
   const slash = parseSlash(message);
   const text = slash.text;
@@ -44,6 +46,7 @@ export async function startChatTurn(opts: {
     mode = opts.forcedMode as ChatMode;
   else if (slash.mode) mode = slash.mode;
   else mode = await classify(text);
+  const routed = performance.now();
 
   let conversationId = opts.conversationId;
   if (!conversationId) {
@@ -77,7 +80,7 @@ export async function startChatTurn(opts: {
   const assistantMessageId = Number(asst.lastInsertRowid);
 
   // Fire-and-forget: generation continues regardless of the HTTP request.
-  generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session).catch(
+  generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session, started, routed).catch(
     (e) => {
       try {
         getDb()
@@ -100,7 +103,9 @@ async function generate(
   text: string,
   title: string | undefined,
   jiraKey: string | null | undefined,
-  session: Session
+  session: Session,
+  started: number,
+  routed: number
 ): Promise<void> {
   const db = getDb();
 
@@ -136,6 +141,9 @@ async function generate(
     msgId
   );
 
+  const prepared = performance.now();
+  let firstText: number | undefined;
+  let providerTiming: StreamTiming | undefined;
   let full = "";
   const flush = () => {
     try {
@@ -151,14 +159,20 @@ async function generate(
   } else if (result.prompt) {
     let last = 0;
     try {
-      for await (const chunk of streamText(result.prompt, result.system)) {
-        full += chunk;
-        const now = Date.now();
-        if (now - last > 250) {
-          last = now;
-          flush();
+      // Measure the provider stream on its own clock so model latency is
+      // attributable separately from local routing/retrieval cost.
+      providerTiming = await streamWithTiming(
+        streamText(result.prompt, result.system),
+        (chunk) => {
+          if (chunk) firstText ??= performance.now();
+          full += chunk;
+          const now = Date.now();
+          if (now - last > 250) {
+            last = now;
+            flush();
+          }
         }
-      }
+      );
     } catch (e) {
       flush();
       throw e; // startChatTurn records the failure once, with status 'error'.
@@ -168,4 +182,14 @@ async function generate(
   db.prepare(
     "UPDATE chat_messages SET content = ?, status = 'done' WHERE id = ?"
   ).run(full, msgId);
+  if (process.env.NODE_ENV === "development") {
+    console.info("[tacit] chat", {
+      mode, routeMs: Math.round(routed - started),
+      prepareMs: Math.round(prepared - routed),
+      firstTextMs: firstText == null ? null : Math.round(firstText - started),
+      providerFirstTokenMs: providerTiming?.firstTokenMs ?? null,
+      providerTotalMs: providerTiming?.totalMs ?? null,
+      totalMs: Math.round(performance.now() - started),
+    });
+  }
 }

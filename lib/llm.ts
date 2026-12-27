@@ -118,7 +118,7 @@ export async function generateJSON<T = unknown>(
   opts: GenOpts = {}
 ): Promise<T> {
   if (PROVIDER === "gemini") {
-    return (await gemini.generateJSON(prompt, system)) as T;
+    return gemini.generateJSON<T>(prompt, system, opts.timeoutMs);
   }
   const text = await claudeGenerate(
     `${prompt}\n\nRespond with ONLY valid JSON. No markdown fences, no commentary.`,
@@ -138,7 +138,7 @@ export async function* streamText(
   opts: GenOpts = {}
 ): AsyncGenerator<string> {
   if (PROVIDER === "gemini") {
-    yield* gemini.streamText(prompt, system);
+    yield* gemini.streamText(prompt, system, opts.timeoutMs);
     return;
   }
 

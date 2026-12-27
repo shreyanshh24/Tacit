@@ -40,6 +40,7 @@ export const model = genAI.getGenerativeModel({
  */
 export function friendlyGeminiError(err: unknown): string {
   const msg = String((err as Error)?.message ?? err);
+  if (/^Gemini (stream|request) timed out$/.test(msg)) return "Gemini timed out. Please try again.";
 
   if (/429|Too Many Requests|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
     const retry = msg.match(/retry in ([\d.]+)s/i)?.[1];
@@ -61,7 +62,7 @@ export function friendlyGeminiError(err: unknown): string {
 }
 
 /** Streaming helper for Memory / Foresight. Yields text chunks. */
-export async function* streamText(prompt: string, systemInstruction?: string) {
+export async function* streamText(prompt: string, systemInstruction?: string, timeoutMs = 120_000) {
   assertKey();
   const chat = model.startChat({
     systemInstruction,
@@ -73,20 +74,31 @@ export async function* streamText(prompt: string, systemInstruction?: string) {
     },
   });
 
-  const result = await chat.sendMessageStream(prompt);
-
-  for await (const chunk of result.stream) {
-    const text = chunk.text();
-    if (text) yield text;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const result = await chat.sendMessageStream(prompt, { signal: controller.signal });
+    for await (const chunk of result.stream) {
+      const text = chunk.text();
+      if (text) yield text;
+    }
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("Gemini stream timed out");
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /** One-shot JSON helper for extraction / assumptions / interview questions. */
 export async function generateJSON<T = Record<string, unknown>>(
   prompt: string,
-  systemInstruction?: string
+  systemInstruction?: string,
+  timeoutMs = 60_000
 ): Promise<T> {
   assertKey();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const response = await model.generateContent({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     systemInstruction,
@@ -97,7 +109,10 @@ export async function generateJSON<T = Record<string, unknown>>(
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
     },
-  });
+  }, { signal: controller.signal }).catch(error => {
+    if (controller.signal.aborted) throw new Error("Gemini request timed out");
+    throw error;
+  }).finally(() => clearTimeout(timer));
 
   const text = response.response.text();
   try {
