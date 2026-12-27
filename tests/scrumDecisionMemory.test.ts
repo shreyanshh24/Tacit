@@ -66,6 +66,7 @@ replaceExports(require.resolve("../lib/github"), {
   getPRDiff: async (_id: number, repo: string) => { calls.push("diff " + repo); return "+ See DOC-9"; },
   prComment: async (id: number, _body: string, repo: string) => { calls.push("comment " + repo); postedPRs.push(id); },
   prepareWorkdir: async (_branch: string, repo: string) => { calls.push("clone " + repo); return process.cwd(); },
+  headSha: async () => heads.length ? heads.shift() : "f".repeat(40),
   cleanupWorkdir() {},
 });
 replaceExports(require.resolve("../lib/jira"), {
@@ -621,6 +622,7 @@ test("Scrum, Tester and PR operations use only the agent project repo including 
   assert.deepEqual(calls, ["validate acme/atlas","clone acme/atlas","validate acme/beacon","clone acme/beacon",
     "validate acme/atlas","list acme/atlas","diff acme/atlas","clone acme/atlas","comment acme/atlas"]);
   assert.equal(db.prepare("SELECT repo FROM test_outcomes").pluck().get(), "acme/beacon");
+  assert.equal(db.prepare("SELECT commit_sha FROM test_outcomes").pluck().get(), "f".repeat(40));
 });
 
 test("unscoped, disconnected and denied agents stop before external work", async () => {
@@ -681,4 +683,15 @@ test("an explicit PR absent from the assigned repository cannot trigger a clone 
   assert.deepEqual(calls, ["validate acme/atlas", "list acme/atlas"]);
   assert.deepEqual(prompts, []);
   assert.deepEqual(postedPRs, []);
+});
+
+const heads: (string | null)[] = [];
+test("a changed checkout cannot produce an approval candidate", async () => {
+  heads.push("a".repeat(40), "b".repeat(40));
+  testEvents = jestEvents();
+  try {
+    const run = await runTester();
+    assert.equal(db.prepare("SELECT count(*) FROM test_outcomes WHERE run_id=?").pluck().get(run.id), 0);
+    assert.match(run.log, /commit/i);
+  } finally { heads.length = 0; testEvents = []; }
 });

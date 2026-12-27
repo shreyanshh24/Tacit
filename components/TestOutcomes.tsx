@@ -8,6 +8,7 @@ interface Outcome {
   branch: string;
   repo: string;
   command: string;
+  commit_sha: string | null;
   recorded_at: string;
   verdict: "pass" | "fail";
   tests: { name: string; status: "passed" | "failed" }[];
@@ -90,7 +91,7 @@ export default function TestOutcomes() {
       {visible.map(row => (
         <article key={row.run_id} className="space-y-3 rounded-xl border border-line-strong bg-surface p-5 wrap-anywhere">
           <h3 className="font-semibold">{row.ticket} · Run #{row.run_id} · <span className={row.verdict === "pass" ? "text-success" : "text-danger"}>{row.verdict}</span></h3>
-          <p className="text-xs text-muted">{row.repo} · {row.branch} · {row.recorded_at} UTC</p>
+          <p className="text-xs text-muted">{row.repo} · {row.branch}{row.commit_sha ? ` @ ${row.commit_sha.slice(0, 12)}` : " · commit not recorded"} · as of {row.recorded_at} UTC</p>
           <code className="text-xs">{row.command}</code>
           <ul className="max-h-64 overflow-auto">
             {row.tests.map((test, i) => (

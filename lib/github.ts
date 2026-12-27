@@ -246,6 +246,21 @@ export async function prepareWorkdir(
   return dir;
 }
 
+/**
+ * Resolve the exact commit a prepared workdir is checked out at. Best-effort:
+ * returns null on any failure so it can never break a run. Used to anchor test
+ * evidence to an immutable SHA instead of a branch name that keeps moving.
+ */
+export async function headSha(dir: string): Promise<string | null> {
+  try {
+    const out = await run("git", ["-C", dir, "rev-parse", "HEAD"], { timeoutMs: 15_000 });
+    const sha = String(out).trim();
+    return /^[0-9a-f]{40}$/i.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Best-effort cleanup of a prepared workdir. */
 export function cleanupWorkdir(dir: string): void {
   try {

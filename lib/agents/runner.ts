@@ -8,6 +8,7 @@ import { getDb, AgentRow } from "../db";
 import {
   validateRepository,
   prepareWorkdir,
+  headSha,
   cleanupWorkdir,
   getPRDiff,
   prComment,
@@ -519,20 +520,23 @@ async function executeInRepository(
         const savedDecisions = loadDecisionContext(agent, keys, log);
         const prompt = outcomeContext(getDb(), agent.project_id, keys) +
           testerPrompt({ ticketKey, ticketText, branch, savedDecisions });
+        const commit = await headSha(workdir);
         const result = await runAgentProvider(prompt, workdir, log, tracker);
+        const verified = commit !== null && commit === await headSha(workdir);
+        if (!verified) log.line("Commit changed or unavailable. Skipping Jira verdict and evidence approval.");
         const parsed = extractJson(result);
         const comment = resolveComment(parsed, result);
         // Resolve any card the agent left hanging, based on the overall verdict.
         tracker.finalize(parsed?.verdict === "pass" ? "pass" : "fail");
         let jira_ref: string | null = null;
-        if (comment) {
+        if (comment && verified) {
           log.phase(`Posting verdict to ${ticketKey}`);
           await jiraComment(ticketKey, comment);
           jira_ref = ticketKey;
         }
         const evidence = tracker.evidence.read(parsed?.verdict);
-        const candidate = normalized && evidence && agent.project_id != null
-          ? { ...evidence, branch, ticket: normalized, repo } : undefined;
+        const candidate = verified && normalized && evidence && agent.project_id != null
+          ? { ...evidence, branch, ticket: normalized, repo, commit } : undefined;
         return {
           candidate,
           result: { ...structuredResult(parsed, result), testOutcomeProposed: Boolean(candidate) },
