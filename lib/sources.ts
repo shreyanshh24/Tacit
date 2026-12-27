@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { getDb } from "./db";
-import { embed } from "./embeddings";
+import { embed, encodeEmbedding } from "./embeddings";
 import { stripTranscript } from "./transcripts";
 import { repositoryForProject } from "./projectRepository";
 import { inProject } from "./githubAccount";
@@ -172,7 +172,7 @@ export async function syncSources(projectId: number): Promise<SyncResult> {
 
   const res: SyncResult = { docs: 0, drive: 0, transcript: 0, skipped: 0 };
   const seenHashes = new Set<string>();
-  const prepared: (Candidate & { embedding: string })[] = [];
+  const prepared: (Candidate & { embedding: Buffer })[] = [];
 
   for (const c of [...local.candidates, ...(remote?.candidates ?? [])]) {
     const body = c.content.trim();
@@ -187,7 +187,7 @@ export async function syncSources(projectId: number): Promise<SyncResult> {
     }
     seenHashes.add(hash);
 
-    const embedding = JSON.stringify(await embed(`${c.title}\n${body}`));
+    const embedding = encodeEmbedding(await embed(`${c.title}\n${body}`));
     prepared.push({ ...c, content: body, embedding });
     res[c.source]++;
   }

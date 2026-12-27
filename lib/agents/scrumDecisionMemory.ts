@@ -1,3 +1,4 @@
+import { eligibleTip } from "../currentDecisions";
 import type { Database } from "better-sqlite3";
 import { createProjectSourceReview } from "../sourceAudit";
 import { relatedTickets, type RelatedPath } from "../jiraLinks";
@@ -58,11 +59,7 @@ function exactMatches(
       json_group_array(matched.ticket ORDER BY matched.position,matched.ticket) AS ticket_keys
     FROM matched JOIN decisions d ON d.id=matched.id
     LEFT JOIN decision_versions v ON v.decision_id=d.id AND v.project_id=d.project_id
-    WHERE d.project_id = @projectId AND NULLIF(trim(d.decision), '') IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM decision_versions newer
-        WHERE newer.previous_id=d.id AND newer.project_id=d.project_id)
-      AND (d.source_document_id IS NULL OR EXISTS (SELECT 1 FROM documents doc
-        WHERE doc.id = d.source_document_id AND doc.project_id = d.project_id AND doc.quarantined_at IS NULL))
+    WHERE ${eligibleTip}
     GROUP BY d.id
     ORDER BY datetime(COALESCE(v.changed_at,d.ts)) DESC, d.id DESC
   `).iterate({ projectId, tickets: JSON.stringify(tickets) }) as Iterable<SavedDecision>;

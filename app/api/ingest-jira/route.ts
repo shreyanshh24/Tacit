@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, ProjectRow } from "@/lib/db";
-import { embed } from "@/lib/embeddings";
+import { embed, encodeEmbedding } from "@/lib/embeddings";
 import { checkJiraIssueVisibility, fetchJiraIssues } from "@/lib/jira";
 import { getSession } from "@/lib/session";
 import { logActivity } from "@/lib/activity";
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
        VALUES (@source, @source_id, @author, @ts, @title, @content, @embedding, @project_id, @member_id)`
     );
 
-    const replaceIssue = db.transaction((doc: (typeof issues)[number], embedding: string) => {
+    const replaceIssue = db.transaction((doc: (typeof issues)[number], embedding: Buffer) => {
       const row = {
         ...doc,
         embedding,
@@ -112,9 +112,9 @@ export async function POST(req: Request) {
       if (keep) updateEmbedding.run(replacement);
       else insert.run(row);
     });
-    const embeddings: string[] = [];
+    const embeddings: Buffer[] = [];
     for (const doc of issues) {
-      embeddings.push(JSON.stringify(await embed(`${doc.title}\n${doc.content}`)));
+      embeddings.push(encodeEmbedding(await embed(`${doc.title}\n${doc.content}`)));
     }
     const inserted = issues.length;
 

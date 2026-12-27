@@ -1,5 +1,6 @@
-import { getDb, DocumentRow } from "./db";
-import { embed } from "./embeddings";
+import { activeDocumentsById, requireProjectId } from "./projectScope";
+import { getDb } from "./db";
+import { embed, decodeEmbedding } from "./embeddings";
 
 export interface RetrievedDoc {
   id: number;
@@ -59,15 +60,37 @@ export function searchWithVector(
 ): RetrievedDoc[] {
   if (projectId == null) return [];
   const db = getDb();
-  const rows = db.prepare(
-    `SELECT * FROM documents
-     WHERE embedding IS NOT NULL AND project_id = ? AND quarantined_at IS NULL AND superseded_at IS NULL`
-  )
-    .all(projectId) as DocumentRow[];
 
-  const scored = rows.map((row) => {
-    const vec = JSON.parse(row.embedding as string) as number[];
-    return {
+  // Phase 1 — rank on id + embedding ONLY. The full document content is never
+  // loaded for rows that won't make the top K, so scan memory tracks vector
+  // count, not total corpus bytes. decodeEmbedding reads the Float32 BLOB
+  // (fast path) or a legacy JSON string.
+  const candidates = db
+    .prepare(
+      `SELECT id, embedding FROM documents
+       WHERE embedding IS NOT NULL AND project_id = ? AND quarantined_at IS NULL AND superseded_at IS NULL`
+    )
+    .all(projectId) as { id: number; embedding: unknown }[];
+
+  const scored: { id: number; score: number }[] = [];
+  for (const row of candidates) {
+    const vec = decodeEmbedding(row.embedding);
+    if (!vec) continue; // skip unreadable embeddings rather than crashing the scan
+    scored.push({ id: row.id, score: cosineSimilarity(queryVec, vec) });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, topK);
+  if (!top.length) return [];
+
+  // Phase 2 — fetch the full rows for the winners only, preserving score order.
+  const rows = activeDocumentsById(db, requireProjectId(projectId), top.map(t => t.id));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const out: RetrievedDoc[] = [];
+  for (const { id, score } of top) {
+    const row = byId.get(id);
+    if (!row) continue;
+    out.push({
       id: row.id,
       source: row.source,
       source_id: row.source_id,
@@ -75,22 +98,29 @@ export function searchWithVector(
       ts: row.ts,
       title: row.title,
       content: row.content,
-      score: cosineSimilarity(queryVec, vec),
+      score,
       linked_jira_key: row.linked_jira_key ?? null,
       linked_jira_url: row.linked_jira_url ?? null,
-    };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK);
+    });
+  }
+  return out;
 }
 
-/** Format retrieved docs into a context block for the LLM prompts. */
-export function formatChunks(docs: RetrievedDoc[]): string {
+/**
+ * Format retrieved docs into a context block for the LLM prompts. `notes`, keyed
+ * by document id, injects a per-source annotation (e.g. a supersession warning)
+ * directly above that source's content so the model sees it in context.
+ */
+export function formatChunks(
+  docs: RetrievedDoc[],
+  notes?: Map<number, string>
+): string {
   return docs
     .map((d) => {
       const jira = d.linked_jira_key ? ` [linked Jira: ${d.linked_jira_key}]` : "";
-      return `[${d.source_id ?? d.id}] (${d.title ?? "untitled"} — ${d.author ?? "unknown"}, ${d.ts ?? "n/a"})${jira}\n${d.content}`;
+      const header = `[${d.source_id ?? d.id}] (${d.title ?? "untitled"} — ${d.author ?? "unknown"}, ${d.ts ?? "n/a"})${jira}`;
+      const note = notes?.get(d.id);
+      return `${header}${note ? `\n${note}` : ""}\n${d.content}`;
     })
     .join("\n\n---\n\n");
 }

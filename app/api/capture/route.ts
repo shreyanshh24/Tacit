@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, DocumentRow, ProjectRow } from "@/lib/db";
-import { embed } from "@/lib/embeddings";
+import { embed, encodeEmbedding } from "@/lib/embeddings";
 import { getSession } from "@/lib/session";
 import { logActivity } from "@/lib/activity";
 import { jiraIssueUrl } from "@/lib/jira";
@@ -81,7 +81,7 @@ export async function POST(req: Request) {
       }).c + 1;
     const sourceId = `UPLOAD-${seq}`;
 
-    const embedding = JSON.stringify(await embed(`${cleanTitle}\n${content}`));
+    const embedding = encodeEmbedding(await embed(`${cleanTitle}\n${content}`));
 
     db.prepare(
       `INSERT INTO documents

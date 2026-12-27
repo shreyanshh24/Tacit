@@ -34,6 +34,7 @@ How to answer:
 - Keep it short and plain. No jargon, no code, no internal system names unless the reader would recognize them. Prefer a few tight bullets over long paragraphs.
 - Back every claim with its source id in square brackets, e.g. [CRM360-22] or [docs/04-decisions/ADR-009-kill-app-marketplace-v1.md].
 - If the context doesn't answer it, say plainly what's missing and who likely knows (use the author/owner of the closest source). Never invent.
+- SUPERSEDED, FORMER RULE and WHY IT CHANGED annotations apply only to the named decision. Other rules in the same source may still apply. Use the stated current decision for current questions. Label former rules as historical. For why questions, distinguish the first recorded change from any later revisions. When the current rule is unavailable, explicitly say so. Never invent a reason or cite an old document as proof of a new rule.
 
 QUESTION: ${question}
 

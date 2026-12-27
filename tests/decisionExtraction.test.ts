@@ -142,16 +142,14 @@ test("new decisions cite the actual project document, including a document with 
 
 test("concurrent extraction requests add one decision, and changed source text can add another", async () => {
   addDoc(21, "Initial queue decision.", "ATLAS-21");
-  let release: () => void = () => {};
-  const bothRequestsStarted = new Promise<void>((resolve) => { release = resolve; });
   let modelCalls = 0;
   extractDocument = async () => {
     modelCalls++;
-    if (modelCalls === 2) release();
-    await bothRequestsStarted;
+    await new Promise(resolve => setTimeout(resolve, 30));
     return { has_decision: true, title: "Queue", decision: "Use the durable queue." };
   };
   const responses = await Promise.all([decisions.POST(), decisions.POST()]);
+  assert.equal(modelCalls, 1);
   const bodies = await Promise.all(responses.map((response) => response.json()));
   assert.deepEqual(bodies.map((body) => body.decisions).sort(), [0, 1]);
   const original = readProjectDecisions();
@@ -276,3 +274,19 @@ function sourceRequest(ref: string) {
 function decisionParams(id: number) {
   return { params: Promise.resolve({ id: String(id) }) };
 }
+
+test("extract two documents at a time and skip unchanged content on repeat", async () => {
+  for (const id of [21,22,23,24]) addDoc(id, "Record "+id, "docs/"+id+".md");
+  let active = 0, peak = 0, calls = 0;
+  extractDocument = async () => {
+    calls++;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    active--;
+    return {has_decision:false};
+  };
+  await decisions.POST();
+  await decisions.POST();
+  assert.equal(calls, 4);
+  assert.equal(peak, 2);
+});

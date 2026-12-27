@@ -4,6 +4,7 @@ import { after, beforeEach, mock, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openSqliteFixture } from "./sqliteFixture";
+import { decodeEmbedding } from "../lib/embeddings";
 
 const owner = { teamId: 1, memberId: 10, projectId: 100 };
 const jiraToken = "fixture-only-jira-token";
@@ -767,9 +768,10 @@ test("Jira import replaces a ticket only within the active project", async (t) =
     { project_id: 100, content: "Updated local issue" },
     { project_id: 200, content: "Other team issue" },
   ]);
-  assert.deepEqual(db.prepare("SELECT embedding FROM documents WHERE project_id = 100").get(), {
-    embedding: "[1,0]",
-  });
+  assert.deepEqual(
+    decodeEmbedding(db.prepare("SELECT embedding FROM documents WHERE project_id = 100").pluck().get()),
+    [1, 0]
+  );
 });
 
 test("Jira re-import preserves a decision's cited ticket while memory uses the updated ticket", async (t) => {

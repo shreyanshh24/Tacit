@@ -31,3 +31,32 @@ export async function embed(text: string): Promise<number[]> {
 export async function warmEmbeddings(): Promise<void> {
   await embed("warmup");
 }
+
+/**
+ * Embeddings are stored as a packed Float32 BLOB rather than a JSON string:
+ * decoding a BLOB is a single typed-array view, which removes the per-row
+ * JSON.parse that dominated the vector scan. decodeEmbedding still accepts the
+ * legacy JSON-text form, so old rows keep working until they are rewritten.
+ */
+export function encodeEmbedding(vec: number[]): Buffer {
+  const f = Float32Array.from(vec);
+  return Buffer.from(f.buffer, f.byteOffset, f.byteLength);
+}
+
+export function decodeEmbedding(value: unknown): number[] | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    try {
+      const v = JSON.parse(value);
+      return Array.isArray(v) ? (v as number[]) : null;
+    } catch {
+      return null;
+    }
+  }
+  if (value instanceof Uint8Array) {
+    if (value.byteLength % 4 !== 0) return null;
+    const f = new Float32Array(value.buffer, value.byteOffset, value.byteLength / 4);
+    return Array.from(f);
+  }
+  return null;
+}

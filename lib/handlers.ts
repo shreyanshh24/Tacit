@@ -4,9 +4,12 @@ import { preparePlan } from "@/lib/assumptionChanges";
 // back to the client (a streamed LLM answer, structured cards, or static text).
 
 import { search, formatChunks, type RetrievedDoc } from "./retrieval";
+import { supersededSourceMap } from "./currentDecisions";
+import { requireProjectId, activeDocuments, type ProjectId } from "./projectScope";
+import { classifyTemporalIntent } from "./chatRouter";
 import { memoryPrompt, foresightPrompt, assumptionsPrompt } from "./prompts";
 import { generateJSON } from "./llm";
-import { embed } from "./embeddings";
+import { embed, encodeEmbedding } from "./embeddings";
 import { getDb, DecisionRow, DocumentRow, ProjectRow } from "./db";
 import { logActivity } from "./activity";
 import { jiraIssueUrl } from "./jira";
@@ -33,6 +36,11 @@ export interface SourceMeta {
   score?: number;
   linked_jira_key: string | null;
   linked_jira_url: string | null;
+  /** True when this source backs a decision that a newer version has replaced. */
+  superseded?: boolean;
+  /** The id of the current decision that supersedes this source, when superseded. */
+  current_decision_id?: number;
+  current_decision_ids?: number[];
 }
 
 export interface HandlerResult {
@@ -47,20 +55,28 @@ export interface HandlerResult {
 }
 
 function mapSources(
-  docs: Awaited<ReturnType<typeof search>>
+  docs: Awaited<ReturnType<typeof search>>,
+  superseded?: ReturnType<typeof supersededSourceMap>
 ): SourceMeta[] {
-  return docs.map((d) => ({
-    document_id: d.id,
-    source_id: d.source_id,
-    title: d.title,
-    author: d.author,
-    ts: d.ts,
-    source: d.source,
-    content: d.content,
-    score: typeof d.score === "number" ? Number(d.score.toFixed(4)) : undefined,
-    linked_jira_key: d.linked_jira_key,
-    linked_jira_url: d.linked_jira_url,
-  }));
+  return docs.map((d) => {
+    const stale = superseded?.get(d.id);
+    const ids = stale?.flatMap(s => s.currentDecisionId == null ? [] : [s.currentDecisionId]) ?? [];
+    return {
+      document_id: d.id,
+      source_id: d.source_id,
+      title: d.title,
+      author: d.author,
+      ts: d.ts,
+      source: d.source,
+      content: d.content,
+      score: typeof d.score === "number" ? Number(d.score.toFixed(4)) : undefined,
+      linked_jira_key: d.linked_jira_key,
+      linked_jira_url: d.linked_jira_url,
+      ...(stale
+        ? { superseded: true, current_decision_ids: ids, current_decision_id: ids.length === 1 ? ids[0] : undefined }
+        : {}),
+    };
+  });
 }
 
 function toRetrieved(row: DocumentRow): RetrievedDoc {
@@ -84,7 +100,7 @@ function toRetrieved(row: DocumentRow): RetrievedDoc {
  * regardless of embedding rank. Makes "is X resolved?" / "what happened to X?"
  * reliable.
  */
-function keyBoostDocs(question: string, projectId: number): RetrievedDoc[] {
+function keyBoostDocs(question: string, projectId: ProjectId): RetrievedDoc[] {
   const keys = Array.from(
     new Set(question.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [])
   );
@@ -93,16 +109,8 @@ function keyBoostDocs(question: string, projectId: number): RetrievedDoc[] {
   const out: RetrievedDoc[] = [];
   const seen = new Set<string>();
   for (const key of keys) {
-    const exact = db
-      .prepare(`SELECT * FROM documents WHERE project_id = ? AND source_id = ?
-        AND quarantined_at IS NULL AND superseded_at IS NULL LIMIT 1`)
-      .get(projectId, key) as DocumentRow | undefined;
-    const mentions = db
-      .prepare(
-        `SELECT * FROM documents WHERE project_id = ? AND source_id <> ?
-          AND quarantined_at IS NULL AND superseded_at IS NULL AND content LIKE ? LIMIT 3`
-      )
-      .all(projectId, key, `%${key}%`) as DocumentRow[];
+    const [exact] = activeDocuments(db, projectId, { exact: key });
+    const mentions = activeDocuments(db, projectId, { mention: key });
     for (const row of [exact, ...mentions].filter(Boolean) as DocumentRow[]) {
       const sid = row.source_id ?? String(row.id);
       if (seen.has(sid)) continue;
@@ -136,14 +144,39 @@ export async function runMemory(
   if (session.projectId === null) {
     return { mode: "memory", staticText: "Select a project to search its memory." };
   }
-  const hits = await search(question, 8, session.projectId);
-  const boost = keyBoostDocs(question, session.projectId);
+  const projectId = requireProjectId(session.projectId);
+  const hits = await search(question, 8, projectId);
+  const boost = keyBoostDocs(question, projectId);
   const docs = mergeDocs([boost, hits], 10);
+
+  // Consult the decision-version chain (the same source of truth the agent path
+  // uses) so Chat never presents a source behind a replaced decision as the
+  // current rule. Superseded sources are annotated in-context and flagged.
+  const superseded = supersededSourceMap(
+    getDb(),
+    projectId,
+    docs.map((d) => d.id)
+  );
+  const intent = classifyTemporalIntent(question);
+  const notes = new Map<number, string>();
+  for (const [documentId, rules] of superseded) {
+    const label = intent === "historical" ? "FORMER RULE" : intent === "why" ? "WHY IT CHANGED" : "SUPERSEDED";
+    const lines = rules.map(rule => {
+      const former = `#${rule.supersededDecisionId} (${rule.previousTitle ?? "untitled"})`;
+      if (rule.currentDecisionId == null) {
+        return `[SUPERSEDED — ${former}. The current rule is unavailable. Do not infer it from the old rule.]`;
+      }
+      const reason = rule.changeReason ? ` Reason for the first change: ${rule.changeReason}` : "";
+      return `[${label} — ${former} was replaced. Current decision #${rule.currentDecisionId} (${rule.currentTitle ?? "untitled"}): ${rule.currentDecision}.${reason}]`;
+    });
+    notes.set(documentId, lines.join("\n"));
+  }
+
   await logActivity({ type: "memory", title: question });
   return {
     mode: "memory",
-    sources: mapSources(docs),
-    prompt: memoryPrompt(question, formatChunks(docs)),
+    sources: mapSources(docs, superseded),
+    prompt: memoryPrompt(question, formatChunks(docs, notes)),
   };
 }
 
@@ -268,7 +301,7 @@ export async function runCapture(
     }).c + 1;
   const sourceId = `UPLOAD-${seq}`;
 
-  const embedding = JSON.stringify(await embed(`${cleanTitle}\n${content}`));
+  const embedding = encodeEmbedding(await embed(`${cleanTitle}\n${content}`));
   db.prepare(
     `INSERT INTO documents
        (source, source_id, author, ts, title, content, embedding, project_id, member_id, linked_jira_key, linked_jira_url)

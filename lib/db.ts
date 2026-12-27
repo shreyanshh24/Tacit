@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { ensureDecisionLinks } from "./decisionLinks";
+import { encodeEmbedding, decodeEmbedding } from "./embeddings";
 import path from "path";
 import fs from "fs";
 
@@ -51,6 +52,20 @@ function applyMigrations(db: Database.Database) {
       ticket TEXT NOT NULL,
       via TEXT,
       PRIMARY KEY(project_id, assumption_id, decision_id, ticket)
+    ) WITHOUT ROWID;
+    -- A human's resolution of an assumption warning, recorded against the exact
+    -- decision version the warning was shown on. When the decision changes
+    -- again the current successor differs, no row matches, and the warning
+    -- reopens -- so a cosmetic edit of an UNRELATED decision never re-warns.
+    CREATE TABLE IF NOT EXISTS assumption_resolutions (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      assumption_id INTEGER NOT NULL REFERENCES assumptions(id) ON DELETE CASCADE,
+      decision_id INTEGER NOT NULL REFERENCES decisions(id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK(status IN ('valid','needs-revision','invalid')),
+      reviewed_by INTEGER,
+      reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      explanation TEXT,
+      PRIMARY KEY(project_id, assumption_id, decision_id)
     ) WITHOUT ROWID;
   `);
   ensureColumn(db, "interviews", "answered_by", "INTEGER");
@@ -237,6 +252,9 @@ function applyMigrations(db: Database.Database) {
   ensureColumn(db, "agent_runs", "tests_json", "TEXT");
   // Live structured progress cards for the Scrum + PR-Security agents.
   ensureColumn(db, "agent_runs", "steps_json", "TEXT");
+  // Anchor approved test evidence to the immutable commit it ran against,
+  // not just the moving branch, so "as of which code?" is always answerable.
+  ensureColumn(db, "test_outcomes", "commit_sha", "TEXT");
   // Chat: incremental streaming + resume (content written as it generates).
   ensureColumn(db, "chat_messages", "status", "TEXT");
   ensureColumn(db, "chat_messages", "meta", "TEXT");
@@ -254,9 +272,30 @@ function applyMigrations(db: Database.Database) {
       CHECK(previous_id <> decision_id)
     );
   `);
+  backfillEmbeddingBlobs(db);
   migrationsApplied = true;
 }
 
+
+/**
+ * One-time: re-encode any JSON-text embeddings as Float32 BLOBs so the vector
+ * scan skips JSON parsing. Safe to run repeatedly (only touches text rows) and
+ * safe to skip (decodeEmbedding reads either form); it only speeds existing
+ * data. New writes already store BLOBs.
+ */
+export function backfillEmbeddingBlobs(db: Database.Database) {
+  const rows = db
+    .prepare("SELECT id, embedding FROM documents WHERE typeof(embedding) = 'text'")
+    .all() as { id: number; embedding: string }[];
+  if (!rows.length) return;
+  const update = db.prepare("UPDATE documents SET embedding = @blob WHERE id = @id");
+  db.transaction(() => {
+    for (const row of rows) {
+      const vec = decodeEmbedding(row.embedding);
+      if (vec) update.run({ id: row.id, blob: encodeEmbedding(vec) });
+    }
+  })();
+}
 
 export function initSchema(db: Database.Database) {
   db.exec(`
