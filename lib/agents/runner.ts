@@ -399,7 +399,7 @@ async function execute(
   if (!repo || !agent.project_id) throw new Error("No GitHub repository assigned. Check project Settings.");
   if(expectedRepo!==undefined && repo!==expectedRepo) throw Error("Project repository changed while queued. Start a new run.");
   if(expectedRepo!==undefined){
-    const provider=agent.type==="pr_security"?"claude":process.env.AGENT_PROVIDER??"claude";
+    const provider=process.env.AGENT_PROVIDER??"claude";
     if(agent.type==="pr_quality"&&provider==="claude"){
       if(!process.env.GOOGLE_API_KEY?.trim()) throw Error("Missing GOOGLE_API_KEY for Gemini");
     }else{
@@ -634,13 +634,21 @@ async function executeInRepository(
       const workdir = await prepareWorkdir(headBranch, repo);
       try {
         log.phase("Reviewing the change for security vulnerabilities");
+        // Security review follows the configured agent provider (AGENT_PROVIDER)
+        // like every other agent workflow, and runs read-only (reviewOnly). Only
+        // the agentic Claude path reads files from the checkout; Antigravity (and
+        // any other review-only provider) reviews the inline diff with no tools,
+        // so it returns a JSON result instead of planning file reads.
+        const provider = process.env.AGENT_PROVIDER ?? "claude";
         const prompt = await history(keys) + prSecurityPrompt({
           prNumber,
           branch: headBranch,
           savedDecisions: await loadDecisionContext(agent, keys, log),
           diff,
+          inlineOnly: provider !== "claude",
         });
-        const result = await runAgentProvider(prompt, workdir, log, undefined, "claude");
+        await checkpoint();
+        const result = await runAgentProvider(prompt, workdir, log, undefined, provider, true);
         const parsed = extractJson(result);
 
         // Structured finding cards for the non-technical live view.
@@ -686,6 +694,7 @@ async function executeInRepository(
         let pr_ref: string | null = null;
         if (comment) {
           log.phase(`Posting the security review to PR #${prNumber}`);
+          await checkpoint();
           await prComment(prNumber, comment, repo);
           pr_ref = String(prNumber);
         }

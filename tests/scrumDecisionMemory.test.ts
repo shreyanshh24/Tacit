@@ -706,3 +706,17 @@ test("scheduled Scrum reads and comments with its project Jira connection",async
   const expected={baseUrl:"https://project.invalid",email:"test",token:"local"};
   assert.deepEqual(jiraConnections,[expected,expected]);
 });
+
+test("PR Security runs on the configured provider in read-only review mode", async () => {
+  process.env.AGENT_PROVIDER = "antigravity";
+  const before = spawn.mock.calls.length;
+  await reviewPR(13);
+  const bins = spawn.mock.calls.slice(before).map((c: { arguments: unknown[] }) => c.arguments[0]);
+  assert.ok(bins.includes("fixture-agy"), "PR Security should spawn the configured Antigravity binary");
+  assert.ok(!bins.includes("claude"), "PR Security must not fall back to Claude when Antigravity is configured");
+
+  const agy = spawn.mock.calls.slice(before).find((c: { arguments: unknown[] }) => c.arguments[0] === "fixture-agy")!;
+  const args = agy.arguments[1] as string[];
+  assert.ok(args.includes("--sandbox"), "a security review must run sandboxed (read-only)");
+  assert.ok(args.includes("plan") && !args.includes("auto"), "review must use plan mode, not auto");
+});

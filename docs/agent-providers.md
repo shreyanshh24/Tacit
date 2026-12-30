@@ -2,8 +2,15 @@
 
 Set `AGENT_PROVIDER=antigravity` in .env.local and restart Tacit with `npm run dev`.
 Use `AGENT_PROVIDER=claude` or omit the setting to return to Claude Code.
-This changes Daily Scrum and Ticket Tester for all projects, including scheduled runs.
-Chat uses LLM_PROVIDER. PR Security still uses Claude.
+This changes Daily Scrum, Ticket Tester and PR Security for all projects,
+including scheduled runs. Chat uses LLM_PROVIDER.
+
+## PR Security
+
+PR Security follows `AGENT_PROVIDER` like the other agents. On Claude it reads the
+checked-out PR files agentically; on Antigravity it reviews the unified diff inline
+in read-only plan/sandbox mode with no tool use. Both return the same JSON findings
+and never modify the checkout.
 
 ## PR Quality
 

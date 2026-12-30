@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
 import { unscheduleAgent } from "@/lib/agents/scheduler";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
+import { agentProviderLabel } from "@/lib/agents/provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +26,7 @@ export async function GET(
       config: agent.config ? JSON.parse(agent.config) : {},
       enabled: !!agent.enabled,
       schedule_cron: agent.schedule_cron,
+      provider: agentProviderLabel(agent.type),
     },
     runs: runs.map((r) => ({
       id: r.id,

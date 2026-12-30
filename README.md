@@ -13,8 +13,8 @@ Two surfaces: **Chat** (auto-routed memory / foresight / assumptions / decisions
 ## Prerequisites
 
 - **Node.js 20+**
-- Sign in to Claude Code or Antigravity CLI for Daily Scrum and Ticket Tester.
-  PR Security still requires Claude Code. Chat has its own [AI gateway configuration](docs/ai-gateway.md).
+- Sign in to Claude Code or Antigravity CLI for Daily Scrum, Ticket Tester and PR Security.
+  Chat has its own [AI gateway configuration](docs/ai-gateway.md).
 - Install **Git** and **GitHub CLI** (`gh`) for GitHub-backed workflows.
   Verified users [connect a GitHub App](docs/github-connection.md) in Settings.
   Only legacy demo projects use the machine's `gh auth login`.

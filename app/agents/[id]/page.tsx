@@ -43,6 +43,7 @@ interface AgentDetail {
   config: Record<string, unknown>;
   enabled: boolean;
   schedule_cron: string | null;
+  provider?: string;
 }
 
 export default function AgentDetailPage() {
@@ -219,6 +220,9 @@ export default function AgentDetailPage() {
             <h1 className="text-lg font-semibold text-foreground">{agent.name}</h1>
           </div>
           <p className="mt-1 text-[12px] text-muted">{configStr || TYPE_DESC[agent.type]}</p>
+          {agent.provider && (
+            <p className="mt-1 text-[12px] text-muted">Provider: <b>{agent.provider}</b></p>
+          )}
           {agent.type === "pr_quality" && <p className="mt-1 text-xs text-muted">{TYPE_DESC.pr_quality}</p>}
           {agent.type === "pr_security" && (
             <p className="mt-1 text-[11px] text-info">

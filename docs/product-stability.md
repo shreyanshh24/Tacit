@@ -29,7 +29,7 @@ For an individual case use npm run test:browser -- -g "Quality fixture". Add a f
 
 ## Real testing progression
 
-1. Start now with a trusted sandbox project, non-sensitive documents and a test repository. Run npm run dev. Chat uses LLM_PROVIDER=gemini with GOOGLE_API_KEY. AGENT_PROVIDER=antigravity controls supported agent workflows independently. PR Security still requires Claude Code. Restart after changing .env.local. Use a fresh conversation. Old errors are retained as history.
+1. Start now with a trusted sandbox project, non-sensitive documents and a test repository. Run npm run dev. Chat uses LLM_PROVIDER=gemini with GOOGLE_API_KEY. AGENT_PROVIDER=antigravity controls supported agent workflows independently. PR Security follows AGENT_PROVIDER like the other agents (Claude Code or Antigravity). Restart after changing .env.local. Use a fresh conversation. Old errors are retained as history.
 2. Save a unique marker with /capture and ask for it using /memory. Open the citation, reload and verify absence in a second project. Test a decision replacement, related Jira path and unlink. Confirm a failed model call is visible and never treated as success.
 3. With explicit write authorization, use disposable Jira tickets and a draft PR. Verify the target repository and commit, compare test evidence to an independent run, inspect posted content and check approval history. Stop on any data leak or unintended write.
 4. Before a team pilot, isolate untrusted execution, enforce tenant permissions and revocation, rehearse backup and restore, and add monitoring. A passing browser suite is only one release check.

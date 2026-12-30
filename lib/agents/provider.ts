@@ -138,3 +138,15 @@ export function runAgentProvider(
     child.stdin.end(provider.input(prompt));
   });
 }
+
+/**
+ * Friendly name of the model provider a given agent type runs on, for display
+ * in the dashboard. Centralizes the same selection the runner/prQuality use:
+ * scrum/tester/pr_security follow AGENT_PROVIDER (Claude or Antigravity);
+ * pr_quality uses Antigravity when configured, otherwise Gemini.
+ */
+export function agentProviderLabel(type: string): string {
+  const antigravity = (process.env.AGENT_PROVIDER ?? "claude") === "antigravity";
+  if (type === "pr_quality") return antigravity ? "Antigravity" : "Gemini";
+  return antigravity ? "Antigravity" : "Claude";
+}

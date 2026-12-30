@@ -40,7 +40,7 @@ Execution service availability is shared across projects. A project can have zer
 
 Manual means a direct submission, Scheduled means cron, Manual · Folder scan means a user requested a transcript scan, and Automatic · PR watcher means a matching PR triggered the run. Retry identifies a new attempt linked to a failed parent. Older scheduled PR Security runs with a PR number are inferred to be watcher submissions because the original format did not record the distinction.
 
-PostgreSQL workers check CLI account status before repository validation and checkout. Antigravity uses its usage command and Claude uses its authentication status command. A successful check does not guarantee quota or model access. Gemini PR Quality checks for a configured API key. Restart the worker after changing provider configuration.
+PostgreSQL workers check CLI account status before repository validation and checkout. Antigravity uses its usage command and Claude uses its authentication status command. A successful check does not guarantee quota or model access. Gemini PR Quality checks for a configured API key. Restart the worker after changing provider configuration. PR Security uses the configured AGENT_PROVIDER and its account is checked the same way.
 
 ## Inspection
 
