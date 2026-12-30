@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { openSqliteFixture } from "./sqliteFixture";
 
 const {db,close}=openSqliteFixture();
+db.exec("INSERT INTO teams(id,name) VALUES(1,'A'); INSERT INTO members(id,team_id,name) VALUES(1,1,'Test'); INSERT INTO projects(id,team_id,name) VALUES(1,1,'Test')");
 after(close);
 process.env.LLM_PROVIDER="claude";
 mock.module("child_process", {namedExports:{spawn:()=>{

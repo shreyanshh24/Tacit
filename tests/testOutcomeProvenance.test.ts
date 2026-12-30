@@ -5,6 +5,7 @@ import { queueOutcome, outcomeContext, type Candidate } from "../lib/agents/test
 
 const { db, close } = openSqliteFixture();
 after(close);
+db.exec("INSERT INTO agents(id,project_id,type) VALUES(1,100,'tester'); INSERT INTO agent_runs(id,agent_id,status) VALUES(1,1,'done'),(2,1,'done')");
 
 const base: Omit<Candidate, "commit"> = {
   verdict: "pass",

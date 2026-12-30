@@ -4,7 +4,7 @@ import { openSqliteFixture } from "./sqliteFixture";
 
 const { db, close } = openSqliteFixture();
 after(close);
-db.exec("INSERT INTO projects(id,team_id,name) VALUES(100,1,'A'),(101,1,'B')");
+db.exec("INSERT INTO teams(id,name) VALUES(1,'T'); INSERT INTO members(id,team_id,name) VALUES(7,1,'Alex'); INSERT INTO projects(id,team_id,name) VALUES(100,1,'A'),(101,1,'B')");
 const session = { projectId: 100, memberId: 7, teamId: 1 };
 mock.module("../lib/session", { namedExports: { getSession: async () => session } });
 let text = "Free delivery still applies";

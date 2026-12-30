@@ -4,7 +4,6 @@ import { setTimeout as delay } from "node:timers/promises";
 
 let calls = 0;
 mock.module("../lib/llm", {namedExports:{
-  FAST_MODEL: "fixture",
   generateJSON: async () => { calls++; await delay(100); return {mode:"assumptions"}; },
 }});
 

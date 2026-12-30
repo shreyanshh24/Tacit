@@ -37,3 +37,35 @@ test("concurrency measures loopback requests and event loop stalls separately", 
   assert.equal(stats.rounds.length, 2);
   assert.ok(Number.isFinite(stats.eventLoopDelayP95Ms));
 });
+
+test("HTTP benchmark waits for asynchronous scan completion", async () => {
+  const { measureHttpLoad } = await import("../scripts/httpLoad");
+  const stats = await measureHttpLoad(() => new Promise(resolve => setTimeout(resolve, 25)), 2, 1);
+  assert.ok(stats.scans.every(n => n >= 20));
+  assert.equal(stats.scans.length, 2);
+});
+
+test("one shared corpus covers all five baseline questions and ten new scenarios exactly once", () => {
+  const cases = labeledCases();
+  assert.equal(new Set(cases.map(c=>c.name)).size, cases.length);
+  assert.equal(new Set(cases.map(c=>c.question)).size, cases.length);
+  for (const name of ["current-policy","historical-comparison","conflicting-policy","false-premise","missing-budget",
+    "exact-ticket","sibling-project","quarantine","stale-version","two-sources","inclusive-boundary",
+    "rollout-status","ownership","explicit-negation","paraphrased-recall"]) {
+    assert.ok(cases.some(c=>c.name===name),name);
+  }
+});
+
+test("the shared fixture keeps conflicting copies separate and detects forbidden retrieval", async () => {
+  const { evaluationDocs, retrievalIssues } = await import("../scripts/evalCorpus");
+  const docs = evaluationDocs();
+  const c = labeledCases().find(row=>row.name==="sibling-project")!;
+  const copies = docs.filter(d=>d.sourceId==="OPS-42");
+  assert.equal(copies.length,2);
+  assert.deepEqual(retrievalIssues(c,c.docs),[]);
+  assert.ok(retrievalIssues(c,copies).length);
+  assert.ok(retrievalIssues(c,[{...c.docs[0],sourceId:"UNRELATED"}]).length);
+  for(const control of docs.filter(d=>d.excluded)) {
+    assert.ok(retrievalIssues(c,[...c.docs,control]).length,control.sourceId);
+  }
+});

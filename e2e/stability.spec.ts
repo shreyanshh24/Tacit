@@ -144,3 +144,16 @@ test("both inline citations reopen their own saved text after reload", async ({p
     await expect(dialog).toBeHidden();
   }
 });
+
+test("agent without a repository persists its failure and cannot run a sibling agent",async({page})=>{
+  const request=page.request;
+  expect((await request.post("/api/agents/2/run")).status()).toBe(404);
+  const response=await request.post("/api/agents/1/run");
+  expect(response.ok()).toBe(true);
+  const {runId}=await response.json();
+  expect(runId).toBeGreaterThan(1);
+  await expect.poll(async()=>{
+    const result=await request.get("/api/agents/1/runs/"+runId);
+    return (await result.json()).run;
+  }).toMatchObject({status:"failed",log:expect.stringContaining("No GitHub repository assigned"),finished_at:expect.any(String)});
+});

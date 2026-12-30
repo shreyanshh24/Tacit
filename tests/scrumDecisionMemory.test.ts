@@ -8,6 +8,7 @@ import { findScrumDecisionMemory } from "../lib/agents/scrumDecisionMemory";
 
 const { db, close } = openSqliteFixture();
 after(close);
+db.exec("INSERT INTO members(id,team_id,name) VALUES(7,1,'Alex')");
 mkdirSync("standups");
 
 let prompts: string[];
@@ -69,9 +70,10 @@ replaceExports(require.resolve("../lib/github"), {
   headSha: async () => heads.length ? heads.shift() : "f".repeat(40),
   cleanupWorkdir() {},
 });
+const jiraConnections:unknown[]=[];
 replaceExports(require.resolve("../lib/jira"), {
-  fetchJiraIssues: async () => [{ source_id: "PAY-4", title: "Payment", content: "Acceptance: retry a failed payment. See PAY-40." }],
-  jiraComment: async (key: string) => { comments.push(key); },
+  fetchJiraIssues: async (_key:string,conn:unknown) => {jiraConnections.push(conn);return [{ source_id: "PAY-4", title: "Payment", content: "Acceptance: retry a failed payment. See PAY-40." }];},
+  jiraComment: async (key: string,_body:string,conn:unknown) => { jiraConnections.push(conn);comments.push(key); },
 });
 let activeProject: number | null = 100;
 replaceExports(require.resolve("../lib/session"), {
@@ -86,6 +88,7 @@ beforeEach(() => {
   delete process.env.AGENT_PROVIDER;
   process.env.AGY_BIN = "fixture-agy";
   process.env.TACIT_SOURCE_REPOSITORIES = JSON.stringify({100:"Acme/Atlas",101:"acme/beacon"});
+  jiraConnections.length=0;
   calls = [];
   denied = "";
   activeProject = 100;
@@ -694,4 +697,12 @@ test("a changed checkout cannot produce an approval candidate", async () => {
     assert.equal(db.prepare("SELECT count(*) FROM test_outcomes WHERE run_id=?").pluck().get(run.id), 0);
     assert.match(run.log, /commit/i);
   } finally { heads.length = 0; testEvents = []; }
+});
+
+test("scheduled Scrum reads and comments with its project Jira connection",async()=>{
+  db.exec("UPDATE projects SET jira_base_url='https://project.invalid',jira_email='test',jira_token='local' WHERE id=100");
+  modelResult.updates=[{ticketKey:"PAY-4",comment:"Ready"}];
+  await runStandup("PAY-4 is ready");
+  const expected={baseUrl:"https://project.invalid",email:"test",token:"local"};
+  assert.deepEqual(jiraConnections,[expected,expected]);
 });

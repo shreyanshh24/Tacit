@@ -7,6 +7,7 @@ import { findScrumDecisionMemory } from "../lib/agents/scrumDecisionMemory";
 
 const { db, close } = openSqliteFixture();
 after(close);
+db.exec("INSERT INTO teams(id,name) VALUES(1,'T'); INSERT INTO members(id,team_id,name) VALUES(7,1,'Alex'); INSERT INTO projects(id,team_id,name) VALUES(100,1,'A'),(101,1,'B')");
 test("history links show who, when and why, with editing only on the current version",async()=>{
   const {default: Versions} = await import("../components/DecisionVersions");
   const item = {id:3,title:"Fee",decision:"Updated fee",version:2,replaces:1,

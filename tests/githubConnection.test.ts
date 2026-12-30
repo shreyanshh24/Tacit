@@ -44,7 +44,7 @@ async function login(id: number) {
 test("Google projects never inherit the server's GitHub identity", async () => {
   await login(10);
   const { repositoryForProject } = await import("../lib/projectRepository");
-  assert.equal(repositoryForProject(10), undefined);
+  assert.equal(await repositoryForProject(10), undefined);
 });
 test("GitHub approval is session bound, single use and project selections use only the owner's repositories", async (t) => {
   const api = await import("../app/api/github/connection/route");
@@ -125,7 +125,7 @@ test("GitHub approval is session bound, single use and project selections use on
     assert.equal((await save(30 - id, id)).status, 403);
     assert.equal((await save(id, 30 - id)).status, 403);
     assert.equal((await save(id, id)).status, 200);
-    assert.equal(repositoryForProject(id), "org/project" + id);
+    assert.equal(await repositoryForProject(id), "org/project" + id);
   }
   assert.equal(exchanges, 2);
   assert.doesNotMatch(
@@ -187,8 +187,8 @@ test("GitHub approval is session bound, single use and project selections use on
     (await api.DELETE(request({ projectId: 10 }, "DELETE"))).status,
     200,
   );
-  assert.equal(repositoryForProject(10), undefined);
-  assert.equal(repositoryForProject(20), "org/project20");
+  assert.equal(await repositoryForProject(10), undefined);
+  assert.equal(await repositoryForProject(20), "org/project20");
 });
 
 test("concurrent jobs refresh one expiring grant once and persist the rotated credentials", async t => {
@@ -212,5 +212,5 @@ test("concurrent jobs refresh one expiring grant once and persist the rotated cr
   assert.deepEqual(tokens, ["rotated-access", "rotated-access"]);
   assert.equal(await tokenFor(memberId), "rotated-access");
   assert.equal(refreshes, 1);
-  assert.doesNotMatch(JSON.stringify(account(memberId)), /rotated-|old-/);
+  assert.doesNotMatch(JSON.stringify(await account(memberId)), /rotated-|old-/);
 });
