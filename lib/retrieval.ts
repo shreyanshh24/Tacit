@@ -1,6 +1,10 @@
-import { activeDocumentsById, requireProjectId } from "./projectScope";
-import { getDb } from "./db";
-import { embed, decodeEmbedding } from "./embeddings";
+import {usingPostgres} from "./databaseMode";
+import { cosineSimilarity } from "./vectorMath.mjs";
+import type { RetrievalPool } from "./retrievalPool";
+import { memoryDb } from "./workspaceDb";
+import { requireProjectId } from "./projectScope";
+import {retrievalPool} from "./workspaceDb";
+import { embed } from "./embeddings";
 
 export interface RetrievedDoc {
   id: number;
@@ -15,20 +19,9 @@ export interface RetrievedDoc {
   linked_jira_url: string | null;
 }
 
-/** Cosine similarity. Vectors from embed() are normalized, so this is a dot
- *  product, but we normalize defensively in case a raw vector sneaks in. */
-export function cosineSimilarity(a: number[], b: number[]): number {
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  if (na === 0 || nb === 0) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
+export { cosineSimilarity };
+
+
 
 /** Brute-force vector search over one project's documents. */
 export async function search(
@@ -38,7 +31,11 @@ export async function search(
 ): Promise<RetrievedDoc[]> {
   if (projectId == null) return [];
   const queryVec = await embed(query);
-  return searchWithVector(queryVec, topK, projectId);
+  if (!usingPostgres() && process.env.TACIT_RETRIEVAL_WORKERS === "1") {
+
+    return searchInPool(retrievalPool(), queryVec, topK, projectId);
+  }
+  return memoryDb().search(requireProjectId(projectId),queryVec,topK);
 }
 
 /**
@@ -59,51 +56,15 @@ export function searchWithVector(
   projectId?: number | null
 ): RetrievedDoc[] {
   if (projectId == null) return [];
-  const db = getDb();
+  const store=memoryDb();
+  if(!("searchSync" in store)) throw Error("Synchronous search requires SQLite");
+  return store.searchSync(requireProjectId(projectId),queryVec,topK);
+}
 
-  // Phase 1 — rank on id + embedding ONLY. The full document content is never
-  // loaded for rows that won't make the top K, so scan memory tracks vector
-  // count, not total corpus bytes. decodeEmbedding reads the Float32 BLOB
-  // (fast path) or a legacy JSON string.
-  const candidates = db
-    .prepare(
-      `SELECT id, embedding FROM documents
-       WHERE embedding IS NOT NULL AND project_id = ? AND quarantined_at IS NULL AND superseded_at IS NULL`
-    )
-    .all(projectId) as { id: number; embedding: unknown }[];
-
-  const scored: { id: number; score: number }[] = [];
-  for (const row of candidates) {
-    const vec = decodeEmbedding(row.embedding);
-    if (!vec) continue; // skip unreadable embeddings rather than crashing the scan
-    scored.push({ id: row.id, score: cosineSimilarity(queryVec, vec) });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, topK);
-  if (!top.length) return [];
-
-  // Phase 2 — fetch the full rows for the winners only, preserving score order.
-  const rows = activeDocumentsById(db, requireProjectId(projectId), top.map(t => t.id));
-  const byId = new Map(rows.map((r) => [r.id, r]));
-
-  const out: RetrievedDoc[] = [];
-  for (const { id, score } of top) {
-    const row = byId.get(id);
-    if (!row) continue;
-    out.push({
-      id: row.id,
-      source: row.source,
-      source_id: row.source_id,
-      author: row.author,
-      ts: row.ts,
-      title: row.title,
-      content: row.content,
-      score,
-      linked_jira_key: row.linked_jira_key ?? null,
-      linked_jira_url: row.linked_jira_url ?? null,
-    });
-  }
-  return out;
+export async function searchInPool(reader: RetrievalPool, vector: number[], limit: number, project: number) {
+  const store=memoryDb();
+  if(!("workerSearch" in store)) return store.search(requireProjectId(project),vector,limit);
+  return store.workerSearch(requireProjectId(project),vector,limit,()=>reader.rank(vector,limit,project));
 }
 
 /**

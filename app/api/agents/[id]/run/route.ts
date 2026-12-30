@@ -17,7 +17,7 @@ export async function POST(
   try {
     const agent = await getProjectAgent(id);
     if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const runId = startAgentRun(agent.id, "manual");
+    const runId = await startAgentRun(agent.id, "manual");
     return NextResponse.json({ runId });
   } catch (e) {
     return NextResponse.json(

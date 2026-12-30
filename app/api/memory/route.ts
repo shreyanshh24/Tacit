@@ -1,9 +1,9 @@
+import { VerificationError } from "@/lib/database";
+import { databaseError } from "@/lib/workspaceDb";
 import { NextResponse } from "next/server";
-import { search, formatChunks } from "@/lib/retrieval";
-import { memoryPrompt } from "@/lib/prompts";
+import { runMemory } from "@/lib/handlers";
 import { buildStreamingResponse } from "@/lib/stream";
-import { friendlyGeminiError } from "@/lib/gemini";
-import { logActivity } from "@/lib/activity";
+import { friendlyError } from "@/lib/llm";
 import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -21,26 +21,12 @@ export async function POST(req: Request) {
     if (session.projectId === null) {
       return NextResponse.json({ error: "No active project." }, { status: 400 });
     }
-    const docs = await search(question, 8, session.projectId);
-    const prompt = memoryPrompt(question, formatChunks(docs));
-
-    await logActivity({ type: "memory", title: question });
-
-    const sources = docs.map((d) => ({
-      source_id: d.source_id,
-      title: d.title,
-      author: d.author,
-      ts: d.ts,
-      source: d.source,
-      content: d.content,
-      score: Number(d.score.toFixed(4)),
-      linked_jira_key: d.linked_jira_key,
-      linked_jira_url: d.linked_jira_url,
-    }));
-
-    return buildStreamingResponse(prompt, sources);
+    const result = await runMemory(question, session);
+    return buildStreamingResponse(result.prompt!, result.sources, result.system,
+      result.citationPairs, result.sources?.map(s => s.source_id ?? String(s.document_id)));
   } catch (e) {
+    if(e instanceof VerificationError) return databaseError(e);
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }

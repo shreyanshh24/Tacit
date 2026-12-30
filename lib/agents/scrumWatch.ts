@@ -4,8 +4,9 @@
 // never spawn many `claude -p` processes at once.
 
 import path from "path";
-import { getDb, AgentRow } from "../db";
+import {operationsDb} from "../workspaceDb";
 import { runAgent } from "./runner";
+import {usingPostgres} from "../databaseMode";
 import { listTranscriptsIn } from "../transcripts";
 
 export const DEFAULT_SCRUM_FOLDER = "data/crm360/01_Meeting_Transcripts";
@@ -19,11 +20,8 @@ export function scrumFolder(config: Record<string, unknown>): string {
 }
 
 /** Transcript filenames already processed by this agent (from run inputs). */
-function processedFiles(agentId: number): Set<string> {
-  const db = getDb();
-  const runs = db
-    .prepare("SELECT input FROM agent_runs WHERE agent_id = ?")
-    .all(agentId) as { input: string | null }[];
+async function processedFiles(agentId: number) {
+  const runs=await operationsDb().inputs(agentId);
   const set = new Set<string>();
   for (const r of runs) {
     try {
@@ -41,25 +39,23 @@ function processedFiles(agentId: number): Set<string> {
  * file. Returns immediately with the queued filenames; runs execute in the
  * background, one at a time.
  */
-export function scanScrumFolder(agentId: number): {
-  queued: number;
-  files: string[];
-} {
-  const db = getDb();
-  const agent = db.prepare("SELECT * FROM agents WHERE id = ?").get(agentId) as
-    | AgentRow
-    | undefined;
+export async function scanScrumFolder(agentId:number) {
+  const agent=await operationsDb().workerAgent(agentId);
   if (!agent || agent.type !== "scrum") return { queued: 0, files: [] };
 
   const config = agent.config ? JSON.parse(agent.config) : {};
   const folder = scrumFolder(config);
-  const done = processedFiles(agentId);
+  const done = await processedFiles(agentId);
   const fresh = listTranscriptsIn(folder)
     .map((f) => f.name)
     .filter((name) => !done.has(name));
 
-  // Process sequentially in the background; each run() inserts its row at start,
-  // so it appears in the agent's run list immediately and won't be re-queued.
+  if(usingPostgres()){
+    // Acknowledge only after all submissions are durable. The queue enforces order.
+    for(const name of fresh) await runAgent(agentId,"schedule",{transcriptName:name});
+    return {queued:fresh.length,files:fresh};
+  }
+  // SQLite still executes each transcript inline.
   (async () => {
     for (const name of fresh) {
       try {

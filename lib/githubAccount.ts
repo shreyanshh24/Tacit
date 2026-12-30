@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { getDb } from "./db";
+import {operationsDb} from "./workspaceDb";
 import { projectBinding } from "./projectRepository";
 
 export function githubConfig() {
@@ -30,17 +30,9 @@ interface Grant {
   refresh_token?: string;
   expires: number;
 }
-interface Account {
-  github_id: number;
-  login: string;
-  encrypted: string;
-}
+
 export function account(member: number) {
-  return getDb()
-    .prepare(
-      "SELECT github_id,login,encrypted FROM github_accounts WHERE member_id=?",
-    )
-    .get(member) as Account | undefined;
+  return operationsDb().account(member);
 }
 
 function seal(member: number, id: number, grant: Grant) {
@@ -97,19 +89,12 @@ export async function connect(member: number, grant: Grant) {
   const { id, login } = await githubRead(grant.access_token, "user");
   if (!Number.isSafeInteger(id) || id <= 0 || !login)
     throw new Error("Invalid GitHub account");
-  const saved = getDb()
-    .prepare(
-      `INSERT INTO github_accounts(member_id,github_id,login,encrypted) VALUES(?,?,?,?)
-    ON CONFLICT(member_id) DO UPDATE SET login=excluded.login,encrypted=excluded.encrypted
-    WHERE github_accounts.github_id=excluded.github_id`,
-    )
-    .run(member, id, login, seal(member, id, grant));
-  if (!saved.changes) throw new Error("Disconnect before switching accounts");
+  if (!await operationsDb().saveAccount(member,id,login,seal(member,id,grant))) throw new Error("Disconnect before switching accounts");
 }
 
 const refreshing = new Map<number, Promise<string>>();
 async function readToken(member: number) {
-  const row = account(member);
+  const row = await account(member);
   if (!row) throw new Error("Connect GitHub");
   const bytes = Buffer.from(row.encrypted, "base64");
   const cipher = createDecipheriv(
@@ -132,12 +117,7 @@ async function readToken(member: number) {
     grant_type: "refresh_token",
     refresh_token: grant.refresh_token,
   });
-  const changed = getDb()
-    .prepare(
-      "UPDATE github_accounts SET encrypted=? WHERE member_id=? AND encrypted=?",
-    )
-    .run(seal(member, row.github_id, fresh), member, row.encrypted);
-  if (!changed.changes) throw new Error("GitHub connection changed");
+  if (!await operationsDb().rotate(member,row.encrypted,seal(member,row.github_id,fresh))) throw new Error("GitHub connection changed");
   return fresh.access_token;
 }
 
@@ -201,7 +181,7 @@ export async function inProject<T>(
   repo: string,
   task: () => Promise<T>,
 ): Promise<T> {
-  const binding = projectBinding(project);
+  const binding = await projectBinding(project);
   if (!binding) return task();
   if (binding.repo !== repo || !binding.repository_id)
     throw new Error("Check project repository");

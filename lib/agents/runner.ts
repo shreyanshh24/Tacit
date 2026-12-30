@@ -4,7 +4,10 @@
 // Jira / the PR.
 
 import { runAgentProvider } from "./provider";
-import { getDb, AgentRow } from "../db";
+import {usingPostgres} from "../databaseMode";
+import {primaryPool,pinned} from "../postgresPrimary";
+import {agentQueue,type Job} from "./queue";
+import type { AgentRow } from "../db";
 import {
   validateRepository,
   prepareWorkdir,
@@ -27,10 +30,11 @@ import {
 } from "../transcripts";
 import { parseJsonLoose } from "../llm";
 import { scrumPrompt, testerPrompt, prSecurityPrompt } from "./prompts";
-import { queueScrumProposals } from "./scrumProposals";
-import { extractScrumTickets, findScrumDecisionMemory, normalizeScrumTicket } from "./scrumDecisionMemory";
+import {decisionDb,operationsDb} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
+import { extractScrumTickets, normalizeScrumTicket } from "./scrumDecisionMemory";
 
-import { jestEvidence, outcomeContext, queueOutcome, type Candidate } from "./testOutcomes";
+import { jestEvidence, formatOutcomeContext, type Candidate } from "./testOutcomes";
 
 interface RunOutcome {
   candidate?: Candidate;
@@ -45,17 +49,35 @@ interface RunOutcome {
  * markers (from the runner) and the CLI transcript share this buffer,
  * so they interleave in the order they actually happened.
  */
-function makeLogger(runId: number) {
-  const db = getDb();
+function makeLogger(projectId:number|null,runId: number) {
+  const db = operationsDb();
+  // Provider callbacks cannot await writes. Serialize updates and keep only the
+  // latest pending snapshot per field when PostgreSQL is slower than the stream.
+  const pending=new Map<"log"|"tests_json"|"steps_json",string>();
+  let writing:Promise<void>|undefined;
+  function progress(field:"log"|"tests_json"|"steps_json",value:string){
+    pending.set(field,value);
+    writing??=Promise.resolve().then(async()=>{
+      while(pending.size){
+        const [key,text]=pending.entries().next().value!;
+        pending.delete(key);
+        try{await db.progress(projectId,runId,key,text);}
+        catch{console.warn("[tacit] run progress unavailable");}
+      }
+      writing=undefined;
+    });
+  }
   let buf = "";
   const persist = () => {
     try {
-      db.prepare("UPDATE agent_runs SET log = ? WHERE id = ?").run(buf, runId);
+      progress("log",buf);
     } catch {
       /* ignore */
     }
   };
   return {
+    progress,
+    flush:()=>writing,
     /** A high-level step marker (rendered as a heading in the UI). */
     phase(s: string) {
       buf += `\n■ ${s}\n`;
@@ -101,15 +123,11 @@ function normName(s: string): string {
  * a live pass/fail card. The agent emits TEST_PLAN / TEST_RESULT markers; jest's
  * own ✓/✗ output is parsed as a safety net (updating existing cards only).
  */
-function makeTestTracker(runId: number) {
-  const db = getDb();
+function makeTestTracker(progress:RunLogger["progress"]) {
   const tests: TestCase[] = [];
   const persist = () => {
     try {
-      db.prepare("UPDATE agent_runs SET tests_json = ? WHERE id = ?").run(
-        JSON.stringify(tests),
-        runId
-      );
+      progress("tests_json",JSON.stringify(tests));
     } catch {
       /* ignore */
     }
@@ -230,15 +248,11 @@ interface StepCard {
  * Tracks structured progress cards for the Scrum / PR-Security agents so the UI
  * can render a non-technical box view instead of the raw log. Cards upsert by id.
  */
-function makeStepTracker(runId: number) {
-  const db = getDb();
+function makeStepTracker(progress:RunLogger["progress"]) {
   const steps: StepCard[] = [];
   const persist = () => {
     try {
-      db.prepare("UPDATE agent_runs SET steps_json = ? WHERE id = ?").run(
-        JSON.stringify(steps),
-        runId
-      );
+      progress("steps_json",JSON.stringify(steps));
     } catch {
       /* ignore */
     }
@@ -255,14 +269,12 @@ function makeStepTracker(runId: number) {
 
 
 /** Load an agent and merge any per-run overrides into its stored config. */
-function loadAgentAndConfig(
+async function loadAgentAndConfig(
   agentId: number,
   extra?: Record<string, unknown>
-): { agent: AgentRow; config: Record<string, unknown> } {
-  const db = getDb();
-  const agent = db.prepare("SELECT * FROM agents WHERE id = ?").get(agentId) as
-    | AgentRow
-    | undefined;
+) {
+  const db = operationsDb();
+  const agent = await db.workerAgent(agentId);
   if (!agent) throw new Error("Agent not found");
   const config = {
     ...(agent.config ? JSON.parse(agent.config) : {}),
@@ -271,61 +283,52 @@ function loadAgentAndConfig(
   return { agent, config };
 }
 
-/** Insert a 'running' agent_runs row and return its id. */
-function beginRun(
-  agentId: number,
-  config: Record<string, unknown>,
-  trigger: string
-): number {
-  const db = getDb();
-  const res = db
-    .prepare(
-      "INSERT INTO agent_runs (agent_id, status, trigger, input, started_at, log) VALUES (?, 'running', ?, ?, datetime('now'), '')"
-    )
-    .run(agentId, trigger, JSON.stringify(config));
-  return Number(res.lastInsertRowid);
+/** Save the run and its queue entry together on PostgreSQL. */
+async function beginRun(agent:AgentRow,config:Record<string,unknown>,trigger:string):Promise<number> {
+  if(usingPostgres()){
+    const project=requireProjectId(agent.project_id);
+    const repo=await repositoryForProject(project);
+    return jobs().enqueue(project,agent.id,trigger,JSON.stringify(config),repo??null);
+  }
+  const run=await operationsDb().begin(agent.project_id,agent.id,trigger,JSON.stringify(config));
+  if(!run) throw Error("Agent unavailable");
+  return run;
 }
 
 /** Execute a run and record its terminal status. */
 async function doRun(
   agent: AgentRow,
   config: Record<string, unknown>,
-  runId: number
+  runId: number,
+  expectedRepo?:string|null
 ): Promise<void> {
-  const db = getDb();
-  const log = makeLogger(runId);
+  const db = operationsDb();
+  const log = makeLogger(agent.project_id,runId);
   try {
-    const outcome = await execute(agent, config, log, runId);
-    db.transaction(() => {
-      if (outcome.candidate && agent.project_id != null) {
-        queueOutcome(db, agent.project_id, runId, outcome.candidate);
-        log.line("Test evidence awaiting approval in Decisions.");
-      }
-      log.phase("Done");
-      db.prepare(
-        "UPDATE agent_runs SET status = 'done', finished_at = datetime('now'), result = ?, jira_ref = ?, pr_ref = ? WHERE id = ?"
-      ).run(JSON.stringify(outcome.result), outcome.jira_ref, outcome.pr_ref, runId);
-    })();
+    const outcome = await execute(agent, config, log, runId,expectedRepo);
+    if(outcome.candidate) log.line("Test evidence awaiting approval in Decisions.");
+    log.phase("Done");
+    await log.flush();
+    await db.finish(agent.project_id,runId,"done",JSON.stringify(outcome.result)??null,outcome.jira_ref,outcome.pr_ref,outcome.candidate);
   } catch (e) {
     const msg = String((e as Error).message ?? e);
     log.phase(`Failed: ${msg}`);
-    db.prepare(
-      "UPDATE agent_runs SET status = 'failed', finished_at = datetime('now'), result = ? WHERE id = ?"
-    ).run(JSON.stringify({ error: msg }), runId);
+    await log.flush();
+    await db.finish(agent.project_id,runId,"failed",JSON.stringify({error:msg}),null,null);
   }
 }
 
 /**
- * Run an agent end-to-end and await it (used by the scheduler). Returns the run id.
+ * PostgreSQL acknowledges durable submission. SQLite runs inline for local fixtures.
  */
 export async function runAgent(
   agentId: number,
   trigger: "manual" | "schedule" = "manual",
   extra?: Record<string, unknown>
 ): Promise<number> {
-  const { agent, config } = loadAgentAndConfig(agentId, extra);
-  const runId = beginRun(agentId, config, trigger);
-  await doRun(agent, config, runId);
+  const { agent, config } = await loadAgentAndConfig(agentId, extra);
+  const runId = await beginRun(agent, config, trigger);
+  if(!usingPostgres()) await doRun(agent, config, runId);
   return runId;
 }
 
@@ -334,22 +337,66 @@ export async function runAgent(
  * navigate to the agent's page and stream the log live via polling. Used by the
  * "Run now" endpoint and the PR watcher.
  */
-export function startAgentRun(
+export async function startAgentRun(
   agentId: number,
   trigger: "manual" | "schedule" = "manual",
   extra?: Record<string, unknown>
-): number {
-  const { agent, config } = loadAgentAndConfig(agentId, extra);
-  const runId = beginRun(agentId, config, trigger);
+): Promise<number> {
+  const { agent, config } = await loadAgentAndConfig(agentId, extra);
+  const runId = await beginRun(agent, config, trigger);
+  if(usingPostgres()) return runId;
   doRun(agent, config, runId).catch((e) =>
     console.error(`[tacit] agent ${agentId} run ${runId} failed`, e)
   );
   return runId;
 }
 
-function loadDecisionContext(agent: AgentRow, keys: string[], log: RunLogger) {
+function jobs(){
+  const pool=primaryPool();
+  return agentQueue(pool,pinned(pool));
+}
+
+async function work(job:Job){
+  const queue=jobs();
+  const store=operationsDb();
+  const agent=await store.agent(job.project,job.agent);
+  if(!await queue.start(job)) return;
+  const beat=setInterval(()=>{
+    queue.heartbeat(job).then(ok=>{
+      if(!ok) clearInterval(beat);
+    }).catch(()=>console.warn("[tacit] agent heartbeat unavailable"));
+  },20000);
+  try{
+    if(!agent) throw Error("Queued agent unavailable");
+    await doRun(agent,JSON.parse(job.input),job.run,job.repo);
+  }catch{
+    await store.finish(job.project,job.run,"failed",JSON.stringify({error:"Worker interrupted. Check external actions before running again."}),null,null);
+  }finally{clearInterval(beat);}
+}
+
+const worker=globalThis as typeof globalThis & {__tacitJobWorker?:boolean};
+export function initAgentWorker(){
+  if(!usingPostgres() || worker.__tacitJobWorker) return;
+  worker.__tacitJobWorker=true;
+  // One execution slot per server process. Additional processes compete in SQL.
+  async function tick(){
+    let delay=1000;
+    try{
+      const queue=jobs();
+      await queue.recover();
+      const job=await queue.claim();
+      if(job){await work(job);delay=0;}
+    }catch{
+      console.error("[tacit] agent queue unavailable, retrying in five seconds");
+      delay=5000;
+    }finally{setTimeout(tick,delay).unref();}
+  }
+  void tick();
+}
+
+async function loadDecisionContext(agent: AgentRow, keys: string[], log: RunLogger) {
   if (agent.project_id == null || !keys.length) return [];
-  const decisions = findScrumDecisionMemory(getDb(), agent.project_id, keys);
+  const decisions = await decisionDb().memory(requireProjectId(agent.project_id),keys);
   if (decisions.length) {
     log.line(`Loaded ${decisions.length} saved project decision(s) for context.`);
   }
@@ -361,10 +408,12 @@ async function execute(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   config: any,
   log: RunLogger,
-  runId: number
+  runId: number,
+  expectedRepo?:string|null
 ): Promise<RunOutcome> {
-  const repo = repositoryForProject(agent.project_id);
+  const repo = await repositoryForProject(agent.project_id);
   if (!repo || !agent.project_id) throw new Error("No GitHub repository assigned. Check project Settings.");
+  if(expectedRepo!==undefined && repo!==expectedRepo) throw Error("Project repository changed while queued. Start a new run.");
   return inProject(agent.project_id, repo, () => executeInRepository(agent, config, log, runId, repo));
 }
 
@@ -375,7 +424,11 @@ async function executeInRepository(
   runId: number,
   repo: string
 ): Promise<RunOutcome> {
-  getDb().prepare("UPDATE agent_runs SET github_repo=? WHERE id=?").run(repo, runId);
+  const store=operationsDb();
+  await store.progress(agent.project_id,runId,"github_repo",repo);
+  const project=agent.project_id==null?undefined:await store.jira(agent.project_id);
+  const jira={baseUrl:project?.jira_base_url,email:project?.jira_email,token:project?.jira_token};
+  const history=async(keys:string[])=>agent.project_id==null||!keys.length?"":formatOutcomeContext(await store.approved(agent.project_id,keys));
   await validateRepository(repo);
   log.line(`GitHub repository: ${repo}`);
   switch (agent.type) {
@@ -393,7 +446,7 @@ async function executeInRepository(
           ? readTranscript(config.transcriptName)
           : latestTranscript();
       if (!t) throw new Error("No transcript found in the watched folder.");
-      const steps = makeStepTracker(runId);
+      const steps = makeStepTracker(log.progress);
       log.phase(`Reading standup transcript "${t.name}"`);
 
       // Token filter: only touch tickets actually mentioned in the transcript.
@@ -406,7 +459,7 @@ async function executeInRepository(
       for (const k of keys)
         steps.set({ id: k, label: k, status: "running", detail: "analyzing…" });
 
-      const savedDecisions = loadDecisionContext(agent, keys, log);
+      const savedDecisions = await loadDecisionContext(agent, keys, log);
 
       // Fetch just those tickets for grounding context (not the whole board).
       const projectKey =
@@ -417,7 +470,7 @@ async function executeInRepository(
       }));
       try {
         log.phase("Fetching the mentioned tickets from Jira");
-        const issues = await fetchJiraIssues(projectKey);
+        const issues = await fetchJiraIssues(projectKey,jira);
         tickets = keys.map((k) => {
           const f = issues.find((i) => i.source_id === k);
           return { key: k, text: f ? `${f.title}\n${f.content}` : "" };
@@ -429,7 +482,7 @@ async function executeInRepository(
       const workdir = await prepareWorkdir(config.branch || "main", repo);
       try {
         log.phase("Cross-checking the standup against the repo");
-        const prompt = outcomeContext(getDb(), agent.project_id, keys) + scrumPrompt({
+        const prompt = await history(keys) + scrumPrompt({
           transcript: t.text,
           transcriptName: t.name,
           tickets,
@@ -459,7 +512,7 @@ async function executeInRepository(
             (u as { summary?: string })?.summary || "Update posted"
           ).slice(0, 140);
           try {
-            await jiraComment(key, comment);
+            await jiraComment(key, comment,jira);
             posted.push(key);
             steps.set({ id: key, label: key, status: "done", detail: summary, tone: "green" });
           } catch (e) {
@@ -472,8 +525,7 @@ async function executeInRepository(
           if (!updatedKeys.has(k))
             steps.set({ id: k, label: k, status: "skipped", detail: "No update needed", tone: "gray" });
 
-        const proposed = agent.project_id == null ? [] : queueScrumProposals(
-          getDb(), agent.project_id, runId, t, keys, parsed?.decisions
+        const proposed = agent.project_id == null ? [] : await store.queue( agent.project_id, runId, t, keys, parsed?.decisions
         );
         for (const title of proposed) {
           log.line(`Awaiting human approval: ${title}`);
@@ -505,7 +557,7 @@ async function executeInRepository(
       let ticketText = ticketKey;
       log.phase(`Fetching ticket ${ticketKey} from Jira`);
       try {
-        const issues = await fetchJiraIssues(projectKey);
+        const issues = await fetchJiraIssues(projectKey,jira);
         const found = issues.find((i) => i.source_id === ticketKey);
         if (found) ticketText = `${found.title}\n\n${found.content}`;
       } catch {
@@ -513,12 +565,12 @@ async function executeInRepository(
       }
       log.phase(`Cloning branch ${branch}`);
       const workdir = await prepareWorkdir(branch, repo);
-      const tracker = makeTestTracker(runId);
+      const tracker = makeTestTracker(log.progress);
       try {
         log.phase("Generating and running tests for the ticket");
         const keys = normalized ? [normalized] : [];
-        const savedDecisions = loadDecisionContext(agent, keys, log);
-        const prompt = outcomeContext(getDb(), agent.project_id, keys) +
+        const savedDecisions = await loadDecisionContext(agent, keys, log);
+        const prompt = await history(keys) +
           testerPrompt({ ticketKey, ticketText, branch, savedDecisions });
         const commit = await headSha(workdir);
         const result = await runAgentProvider(prompt, workdir, log, tracker);
@@ -531,7 +583,7 @@ async function executeInRepository(
         let jira_ref: string | null = null;
         if (comment && verified) {
           log.phase(`Posting verdict to ${ticketKey}`);
-          await jiraComment(ticketKey, comment);
+          await jiraComment(ticketKey, comment,jira);
           jira_ref = ticketKey;
         }
         const evidence = tracker.evidence.read(parsed?.verdict);
@@ -581,17 +633,17 @@ async function executeInRepository(
       const workdir = await prepareWorkdir(headBranch, repo);
       try {
         log.phase("Reviewing the change for security vulnerabilities");
-        const prompt = outcomeContext(getDb(), agent.project_id, keys) + prSecurityPrompt({
+        const prompt = await history(keys) + prSecurityPrompt({
           prNumber,
           branch: headBranch,
-          savedDecisions: loadDecisionContext(agent, keys, log),
+          savedDecisions: await loadDecisionContext(agent, keys, log),
           diff,
         });
         const result = await runAgentProvider(prompt, workdir, log, undefined, "claude");
         const parsed = extractJson(result);
 
         // Structured finding cards for the non-technical live view.
-        const steps = makeStepTracker(runId);
+        const steps = makeStepTracker(log.progress);
         const findings: {
           title?: string;
           severity?: string;

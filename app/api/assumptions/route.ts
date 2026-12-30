@@ -1,8 +1,9 @@
-import { preparePlan } from "@/lib/assumptionChanges";
+import {decisionDb,databaseError} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
 import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { generateJSON, friendlyGeminiError } from "@/lib/gemini";
+import {VerificationError} from "@/lib/database";
+import { generateJSON, friendlyError } from "@/lib/llm";
 import { assumptionsPrompt } from "@/lib/prompts";
 import { logActivity } from "@/lib/activity";
 
@@ -28,14 +29,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing plan" }, { status: 400 });
     }
 
-    const savePlan = preparePlan(getDb(), projectId, title ?? "Untitled plan", plan);
+    const savePlan = await decisionDb().plan(requireProjectId(projectId), title ?? "Untitled plan", plan);
 
     const result = await generateJSON(assumptionsPrompt(plan));
     const assumptions: Assumption[] = Array.isArray(result?.assumptions)
       ? result.assumptions
       : [];
 
-    const planId = savePlan(assumptions);
+    const planId = await savePlan(assumptions);
     assumptions.sort(
       (a, b) => (riskRank[a.risk] ?? 1) - (riskRank[b.risk] ?? 1)
     );
@@ -48,7 +49,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, plan_id: planId, assumptions });
   } catch (e) {
+    if(e instanceof VerificationError) return databaseError(e);
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }

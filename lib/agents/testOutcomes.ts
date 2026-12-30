@@ -1,3 +1,6 @@
+import {addOutcome,type Outcome} from "../approvalStore";
+import {sqliteDriver} from "../sqlDriver";
+import {sqliteOperations} from "../operationsStore";
 import type { Database } from "better-sqlite3";
 
 type Assertion = { name: string; status: "passed" | "failed" };
@@ -66,17 +69,15 @@ export function jestEvidence() {
 }
 
 export function queueOutcome(db: Database, project: number, run: number, c: Candidate) {
-  db.prepare(`INSERT INTO test_outcomes
-    (project_id,run_id,ticket,branch,repo,command,verdict,assertions,commit_sha)
-    VALUES (?,?,?,?,?,?,?,?,?)`).run(project, run, c.ticket, c.branch, c.repo, c.command, c.verdict, JSON.stringify(c.tests), c.commit ?? null);
+  sqliteDriver(db).runSync(addOutcome(project,run,c));
 }
 
 export function outcomeContext(db: Database, project: number | null, tickets: string[]) {
   if (project == null || !tickets.length) return "";
-  const rows = db.prepare(`SELECT run_id,ticket,branch,repo,recorded_at,verdict,assertions,commit_sha
-    FROM test_outcomes WHERE project_id=? AND status='approved'
-    AND ticket IN (SELECT value FROM json_each(?)) ORDER BY run_id DESC LIMIT 3`)
-    .all(project, JSON.stringify(tickets)) as (Omit<Candidate, "tests" | "command"> & { assertions: string; commit_sha: string | null })[];
+  return formatOutcomeContext(sqliteOperations(db).approved(project,tickets));
+}
+
+export function formatOutcomeContext(rows:Outcome[]){
   if (!rows.length) return "";
   const history = rows.map(({ assertions, branch, repo, commit_sha, ...run }) => {
     const tests: Assertion[] = JSON.parse(assertions);

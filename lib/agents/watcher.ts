@@ -3,7 +3,7 @@
 // review run (which posts a comment on the PR). Runs are de-duped so each PR is
 // only reviewed once per agent. Boots once on server startup via instrumentation.
 
-import { getDb, AgentRow } from "../db";
+import {operationsDb} from "../workspaceDb";
 import { repositoryForProject } from "../projectRepository";
 import { inProject } from "../githubAccount";
 import { listOpenPRs, validateRepository } from "../github";
@@ -30,16 +30,14 @@ export function initWatcher(): void {
   console.log("[tacit] PR watcher started");
 }
 
-export async function pollProjectPRs(start = startAgentRun): Promise<void> {
-  const db = getDb();
-  const agents = db
-    .prepare("SELECT * FROM agents WHERE type = 'pr_security' AND enabled = 1")
-    .all() as AgentRow[];
+export async function pollProjectPRs(start:(...args:Parameters<typeof startAgentRun>)=>unknown = startAgentRun): Promise<void> {
+  const db=operationsDb();
+  const agents=await db.watchers();
   if (!agents.length) return;
 
   const listings = new Map<string, Awaited<ReturnType<typeof listOpenPRs>>>();
   for (const a of agents) {
-    const repo = repositoryForProject(a.project_id);
+    const repo = await repositoryForProject(a.project_id);
     if (!repo || !a.project_id) continue;
     const key = a.project_id + ":" + repo;
     if (!listings.has(key)) {
@@ -63,29 +61,21 @@ export async function pollProjectPRs(start = startAgentRun): Promise<void> {
       if (state.seen.has(dedup)) continue;
 
       // Durable de-dupe: already reviewed this PR?
-      const existing = db
-        .prepare(
-          "SELECT id FROM agent_runs WHERE agent_id = ? AND github_repo = ? AND pr_ref = ? LIMIT 1"
-        )
-        .get(a.id, repo, String(pr.number));
+      const existing=await db.reviewed(a.id,repo,String(pr.number));
       if (existing) {
         state.seen.add(dedup);
         continue;
       }
 
       // Don't pile up: let a running review finish before starting the next.
-      const running = db
-        .prepare(
-          "SELECT id FROM agent_runs WHERE agent_id = ? AND status = 'running' LIMIT 1"
-        )
-        .get(a.id);
+      const running=await db.running(a.id);
       if (running) continue;
 
-      state.seen.add(dedup);
       console.log(
         `[tacit] PR #${pr.number} targets "${base}" — triggering pr_security agent ${a.id}`
       );
-      start(a.id, "schedule", { prNumber: pr.number });
+      await start(a.id, "schedule", { prNumber: pr.number });
+      state.seen.add(dedup);
     }
   }
 }

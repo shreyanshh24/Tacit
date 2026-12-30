@@ -1,3 +1,4 @@
+import {databaseMode} from "./databaseMode";
 import Database from "better-sqlite3";
 import { ensureDecisionLinks } from "./decisionLinks";
 import { encodeEmbedding, decodeEmbedding } from "./embeddings";
@@ -11,6 +12,8 @@ const DB_PATH = path.join(DATA_DIR, "tacit.db");
 const globalForDb = globalThis as unknown as { __tacitDb?: Database.Database };
 
 export function getDb(): Database.Database {
+  const mode=databaseMode();
+  if(mode!=="sqlite" && mode!=="verify-postgres") throw Error("Invalid TACIT_DB_MODE");
   if (globalForDb.__tacitDb) {
     // Connection may be cached across hot-reloads from before newer
     // migrations existed — apply them once per module evaluation.
@@ -45,6 +48,25 @@ function applyMigrations(db: Database.Database) {
   if (migrationsApplied) return;
   ensureColumn(db, "plans", "project_id", "INTEGER");
   db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      team_id INTEGER NOT NULL,
+      project_id INTEGER NOT NULL,
+      provider TEXT NOT NULL,
+      model TEXT,
+      operation TEXT NOT NULL,
+      status TEXT NOT NULL,
+      attempts INTEGER NOT NULL,
+      input_tokens INTEGER,
+      output_tokens INTEGER,
+      total_tokens INTEGER,
+      first_text_ms REAL,
+      duration_ms REAL NOT NULL,
+      cost_usd REAL,
+      cost_source TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ai_usage_project ON ai_usage(team_id,project_id,created_at);
     CREATE TABLE IF NOT EXISTS assumption_dependencies (
       project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       assumption_id INTEGER NOT NULL REFERENCES assumptions(id) ON DELETE CASCADE,

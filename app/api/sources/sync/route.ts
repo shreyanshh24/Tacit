@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { syncSources } from "@/lib/sources";
-import { getDb } from "@/lib/db";
+import {featureDb} from "@/lib/workspaceDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,9 +14,7 @@ export async function POST() {
     if (session.projectId === null) {
       return NextResponse.json({ error: "Select a project before syncing sources." }, { status: 400 });
     }
-    const ownsProject = getDb().prepare(
-      "SELECT 1 FROM projects WHERE id = ? AND team_id = ? AND owner_member_id = ?"
-    ).get(session.projectId, session.teamId, session.memberId);
+    const ownsProject = await featureDb().owns(session);
     if (!ownsProject) {
       return NextResponse.json({ error: "Only the project owner can sync sources." }, { status: 403 });
     }

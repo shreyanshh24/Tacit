@@ -1,3 +1,4 @@
+import { citeClaims, type CitationPair } from "./claimCitations";
 import { streamText, friendlyError } from "./llm";
 
 export const SOURCES_PREFIX = "__SOURCES__";
@@ -62,7 +63,9 @@ export function buildMetaStream(
 export function buildStreamingResponse(
   prompt: string,
   sources: unknown,
-  system?: string
+  system?: string,
+  citationPairs?: CitationPair[],
+  sourceIds?: string[]
 ): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -71,7 +74,8 @@ export function buildStreamingResponse(
         encoder.encode(`${SOURCES_PREFIX}${JSON.stringify(sources)}\n`)
       );
       try {
-        for await (const chunk of streamText(prompt, system)) {
+        const chunks = streamText(prompt, system);
+        for await (const chunk of citationPairs ? citeClaims(chunks, citationPairs, sourceIds) : chunks) {
           controller.enqueue(encoder.encode(chunk));
         }
       } catch (e) {

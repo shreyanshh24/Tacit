@@ -1,18 +1,19 @@
-import { preparePlan } from "@/lib/assumptionChanges";
 // Shared capability handlers used by both the legacy per-surface routes and the
 // unified /api/chat router. Each returns a HandlerResult describing what to send
 // back to the client (a streamed LLM answer, structured cards, or static text).
 
 import { search, formatChunks, type RetrievedDoc } from "./retrieval";
-import { supersededSourceMap } from "./currentDecisions";
-import { requireProjectId, activeDocuments, type ProjectId } from "./projectScope";
+import type { supersededSourceMap } from './currentDecisions';
+import type { CitationPair } from "./claimCitations";
+import { requireProjectId, type ProjectId } from "./projectScope";
 import { classifyTemporalIntent } from "./chatRouter";
 import { memoryPrompt, foresightPrompt, assumptionsPrompt } from "./prompts";
 import { generateJSON } from "./llm";
 import { embed, encodeEmbedding } from "./embeddings";
-import { getDb, DecisionRow, DocumentRow, ProjectRow } from "./db";
+import type { DocumentRow } from "./db";
 import { logActivity } from "./activity";
 import { jiraIssueUrl } from "./jira";
+import { memoryDb,decisionDb } from "./workspaceDb";
 import { getSession } from "./session";
 
 export type Session = Awaited<ReturnType<typeof getSession>>;
@@ -46,6 +47,7 @@ export interface SourceMeta {
 export interface HandlerResult {
   mode: ChatMode;
   sources?: SourceMeta[];
+  citationPairs?: CitationPair[];
   cards?: { type: "assumptions" | "decisions"; items: unknown[] };
   /** If set, stream this prompt through the LLM as the assistant reply. */
   prompt?: string;
@@ -100,17 +102,17 @@ function toRetrieved(row: DocumentRow): RetrievedDoc {
  * regardless of embedding rank. Makes "is X resolved?" / "what happened to X?"
  * reliable.
  */
-function keyBoostDocs(question: string, projectId: ProjectId): RetrievedDoc[] {
+async function keyBoostDocs(question: string, projectId: ProjectId): Promise<RetrievedDoc[]> {
   const keys = Array.from(
     new Set(question.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [])
   );
   if (!keys.length) return [];
-  const db = getDb();
+  const store = memoryDb();
   const out: RetrievedDoc[] = [];
   const seen = new Set<string>();
   for (const key of keys) {
-    const [exact] = activeDocuments(db, projectId, { exact: key });
-    const mentions = activeDocuments(db, projectId, { mention: key });
+    const [exact] = await store.lookup(projectId, { exact: key });
+    const mentions = await store.lookup(projectId, { mention: key });
     for (const row of [exact, ...mentions].filter(Boolean) as DocumentRow[]) {
       const sid = row.source_id ?? String(row.id);
       if (seen.has(sid)) continue;
@@ -146,37 +148,64 @@ export async function runMemory(
   }
   const projectId = requireProjectId(session.projectId);
   const hits = await search(question, 8, projectId);
-  const boost = keyBoostDocs(question, projectId);
+  const boost = await keyBoostDocs(question, projectId);
   const docs = mergeDocs([boost, hits], 10);
 
   // Consult the decision-version chain (the same source of truth the agent path
   // uses) so Chat never presents a source behind a replaced decision as the
   // current rule. Superseded sources are annotated in-context and flagged.
-  const superseded = supersededSourceMap(
-    getDb(),
+  const superseded = await decisionDb().successors(
     projectId,
     docs.map((d) => d.id)
   );
   const intent = classifyTemporalIntent(question);
-  const notes = new Map<number, string>();
+  // Reserve remaining slots for exact successor IDs missed by semantic search.
+  const missing = new Set<number>();
+  for (const rules of superseded.values()) {
+    for (const {currentDocumentId: id} of rules) {
+      if (id && !docs.some(d => d.id === id)) missing.add(id);
+    }
+  }
+  if (missing.size && docs.length < 10) {
+    const ids = [...missing].slice(0, 10 - docs.length);
+    const extra = (await memoryDb().lookup(projectId, {ids})).map(toRetrieved);
+    docs.push(...extra.filter(d => !docs.some(s => s.source_id === d.source_id)));
+    for (const [id, rules] of await decisionDb().successors(projectId, extra.map(d => d.id))) {
+      superseded.set(id, rules);
+    }
+  }
+  const notes: string[] = [];
+  const citationPairs: CitationPair[] = [];
   for (const [documentId, rules] of superseded) {
     const label = intent === "historical" ? "FORMER RULE" : intent === "why" ? "WHY IT CHANGED" : "SUPERSEDED";
+    const original = docs.find(d => d.id === documentId);
+    if (!original) continue;
     const lines = rules.map(rule => {
       const former = `#${rule.supersededDecisionId} (${rule.previousTitle ?? "untitled"})`;
       if (rule.currentDecisionId == null) {
         return `[SUPERSEDED — ${former}. The current rule is unavailable. Do not infer it from the old rule.]`;
       }
-      const reason = rule.changeReason ? ` Reason for the first change: ${rule.changeReason}` : "";
-      return `[${label} — ${former} was replaced. Current decision #${rule.currentDecisionId} (${rule.currentTitle ?? "untitled"}): ${rule.currentDecision}.${reason}]`;
+      const current = docs.find(d => d.id === rule.currentDocumentId);
+      const oldId = original.source_id ?? String(original.id);
+      const currentId = current?.source_id ?? current?.id;
+      if (current && rule.direct && rule.changeReason) {
+        citationPairs.push({ original: oldId, current: String(currentId), reason: rule.changeReason,
+          originalText: original.content, currentText: current.content });
+      }
+      const evidence = currentId ? "source [" + currentId + "]" : "no eligible document, refer to the decision number only";
+      const reason = rule.changeReason ? " First change reason from decision history: " + rule.changeReason : "";
+      return label + " — Former decision " + former + " from [" + oldId + "]. Current decision #" +
+        rule.currentDecisionId + " (" + rule.currentTitle + "), " + evidence + ": " + rule.currentDecision + "." + reason;
     });
-    notes.set(documentId, lines.join("\n"));
+    notes.push(...lines);
   }
 
   await logActivity({ type: "memory", title: question });
   return {
     mode: "memory",
     sources: mapSources(docs, superseded),
-    prompt: memoryPrompt(question, formatChunks(docs, notes)),
+    citationPairs,
+    prompt: memoryPrompt(question, formatChunks(docs), notes),
   };
 }
 
@@ -211,19 +240,20 @@ interface Assumption {
 export async function runAssumptions(
   plan: string,
   session: Session,
-  title?: string
+  title?: string,
+  timeoutMs?: number
 ): Promise<HandlerResult> {
   if (!session.projectId) throw new Error("Select a project.");
-  const savePlan = preparePlan(getDb(), session.projectId, title ?? "Untitled plan", plan);
+  const savePlan = await decisionDb().plan(requireProjectId(session.projectId), title ?? "Untitled plan", plan);
 
   const result = await generateJSON<{ assumptions?: Assumption[] }>(
-    assumptionsPrompt(plan)
+    assumptionsPrompt(plan), undefined, { timeoutMs }
   );
   const assumptions: Assumption[] = Array.isArray(result?.assumptions)
     ? result.assumptions
     : [];
 
-  savePlan(assumptions);
+  await savePlan(assumptions);
   assumptions.sort((a, b) => (riskRank[a.risk] ?? 1) - (riskRank[b.risk] ?? 1));
 
   await logActivity({
@@ -241,9 +271,7 @@ export async function runAssumptions(
 
 /** Decisions: list the decisions already extracted for this project (cards). */
 export async function runDecisions(session: Session): Promise<HandlerResult> {
-  const rows = session.projectId === null ? [] : getDb()
-    .prepare("SELECT * FROM decisions WHERE project_id = ? ORDER BY ts DESC, id DESC")
-    .all(session.projectId) as DecisionRow[];
+  const rows = session.projectId === null ? [] : await decisionDb().list(requireProjectId(session.projectId));
 
   const items = rows.map((r) => ({
     id: r.id,
@@ -268,57 +296,21 @@ export async function runDecisions(session: Session): Promise<HandlerResult> {
 }
 
 /** Capture: store a note/doc into memory, optionally linked to a Jira ticket. */
-export async function runCapture(
-  content: string,
-  session: Session,
-  title?: string,
-  jiraKey?: string | null
-): Promise<HandlerResult> {
-  const db = getDb();
-  const memberName = session.memberId
-    ? ((db.prepare("SELECT name FROM members WHERE id = ?").get(session.memberId) as
-        | { name: string }
-        | undefined)?.name ?? null)
-    : null;
-
+export async function saveCapture(content:string,session:Session,title?:string,jiraKey?:string|null){
+  const project=requireProjectId(session.projectId);
+  if(!session.memberId) throw Error("Sign in first.");
+  const store=memoryDb();
   const cleanTitle =
     (title && String(title).trim()) ||
     content.trim().split("\n")[0].slice(0, 80) ||
     "Untitled context";
 
-  const project = session.projectId
-    ? (db.prepare("SELECT * FROM projects WHERE id = ?").get(session.projectId) as
-        | ProjectRow
-        | undefined)
-    : undefined;
-
   const key = jiraKey ? String(jiraKey).trim().toUpperCase() : null;
-  const jiraUrl = key ? jiraIssueUrl(key, project?.jira_base_url) : null;
-
-  const seq =
-    (db.prepare("SELECT COUNT(*) AS c FROM documents WHERE source = 'upload'").get() as {
-      c: number;
-    }).c + 1;
-  const sourceId = `UPLOAD-${seq}`;
-
-  const embedding = encodeEmbedding(await embed(`${cleanTitle}\n${content}`));
-  db.prepare(
-    `INSERT INTO documents
-       (source, source_id, author, ts, title, content, embedding, project_id, member_id, linked_jira_key, linked_jira_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    "upload",
-    sourceId,
-    memberName,
-    new Date().toISOString().slice(0, 10),
-    cleanTitle,
-    content.trim(),
-    embedding,
-    session.projectId,
-    session.memberId,
-    key,
-    jiraUrl
-  );
+  const jiraUrl = key ? jiraIssueUrl(key,await store.jiraBase(project)) : null;
+  const embedding=encodeEmbedding(await embed(cleanTitle+"\n"+content));
+  const sourceId=await store.capture(project,session.memberId,{
+    title:cleanTitle,content:content.trim(),key,url:jiraUrl,embedding,ts:new Date().toISOString().slice(0,10),
+  });
 
   await logActivity({
     type: "capture",
@@ -327,6 +319,11 @@ export async function runCapture(
     ref: key ?? sourceId,
   });
 
+  return {sourceId,cleanTitle,key,jiraUrl};
+}
+
+export async function runCapture(content:string,session:Session,title?:string,jiraKey?:string|null):Promise<HandlerResult>{
+  const {sourceId,cleanTitle,key}=await saveCapture(content,session,title,jiraKey);
   return {
     mode: "capture",
     staticText: `Captured **${cleanTitle}** into memory as \`${sourceId}\`${

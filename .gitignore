@@ -49,3 +49,6 @@ next-env.d.ts
 /data/projects/
 
 /test-results/
+
+# Private local primary marker, credentials and verified backups
+/.tacit-local/

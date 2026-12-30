@@ -10,19 +10,19 @@ import os from "os";
 import path from "path";
 import fs from "fs";
 
-function run(
+async function run(
   cmd: string,
   args: string[],
   opts: { cwd?: string; input?: string; timeoutMs?: number } = {}
 ): Promise<string> {
+  const ctx = githubContext.getStore();
+  const binding = ctx ? await projectBinding(ctx.project) : undefined;
   return new Promise((resolve, reject) => {
-    const ctx = githubContext.getStore();
-    let env = process.env;
+    const env = ctx ? childEnvironment() : { ...process.env };
+    delete env.TACIT_REHEARSAL_PASSWORD;
     if (ctx) {
-      const binding = projectBinding(ctx.project);
       if (binding?.member_id !== ctx.member || binding.repository_id !== ctx.id || binding.repo !== ctx.repo)
         throw new Error("GitHub connection changed. Retry the operation.");
-      env = childEnvironment();
       env.GH_HOST = "github.com";
       env.GH_PROMPT_DISABLED = "1";
       if (cmd === "git") {

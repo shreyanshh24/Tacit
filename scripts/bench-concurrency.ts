@@ -1,10 +1,14 @@
+import assert from "node:assert/strict";
+import { RetrievalPool } from "../lib/retrievalPool";
 import { measureHttpLoad } from "./httpLoad";
 import { config } from "dotenv";
 import { openSqliteFixture } from "../tests/sqliteFixture";
 import { embed, encodeEmbedding } from "../lib/embeddings";
 import { memoryPrompt } from "../lib/prompts";
 import { latencyStats } from "./scrumBenchmark";
-import { labeledCases, distractors, missingPhrases, pad } from "./evalCorpus";
+import { gradeAnswer } from "./chatQuality";
+import { seedEvaluation } from "./evalSeed";
+import { labeledCases, retrievalIssues, pad } from "./evalCorpus";
 
 const ms = () => performance.now();
 
@@ -44,6 +48,7 @@ async function embedAll(docs: { sourceId: string; content: string }[]) {
 }
 
 async function main() {
+  const qualityOnly = process.argv.includes("--quality-only");
   const live = process.argv.includes("--live");
   if (live) {
     config({ path: ".env.local", quiet: true });
@@ -51,20 +56,22 @@ async function main() {
       throw new Error("Live mode requires Gemini configuration");
   }
 
+  const root = process.cwd();
   const { db, close } = openSqliteFixture();
+  const pool = process.argv.includes("--workers") ? new RetrievalPool(db.name, root) : null;
   try {
-    const { searchWithVector, formatChunks } = await import("../lib/retrieval");
+    const { searchWithVector, searchInPool, formatChunks } = await import("../lib/retrieval");
     const { streamText } = await import("../lib/llm");
     db.exec("INSERT OR IGNORE INTO projects(id,team_id,name) VALUES(1,1,'Synthetic')");
 
     // ---- Concurrency: how the synchronous scan behaves under N callers. ----
-    const records = await embedAll(longNotes);
-    const queryVec = await vec(scanQuestion);
+    const records = qualityOnly ? [] : await embedAll(longNotes);
+    const queryVec = qualityOnly ? [] : await vec(scanQuestion);
     const insert = db.prepare(
       "INSERT INTO documents(project_id,source,source_id,content,embedding) VALUES(1,'upload',?,?,?)"
     );
-    console.log("# concurrency: synchronous in-process scan under load");
-    for (const size of SIZES) {
+    console.log(pool ? "# concurrency: two worker threads" : "# concurrency: synchronous scan");
+    for (const size of qualityOnly ? [] : SIZES) {
       db.exec("DELETE FROM documents");
       db.transaction(() => {
         for (let i = 0; i < size; i++) {
@@ -72,8 +79,10 @@ async function main() {
           insert.run(`DOC-${i + 1}`, r.content, encodeEmbedding(r.vector));
         }
       })();
-      const scan = () => searchWithVector(queryVec, 8, 1);
-      scan(); // warm SQLite before the HTTP batches
+      const exact = () => searchWithVector(queryVec, 8, 1);
+      const scan = pool ? () => searchInPool(pool, queryVec, 8, 1) : exact;
+      const expected = exact();
+      for (const hits of await Promise.all([scan(), scan()])) assert.deepEqual(hits, expected);
       for (const concurrency of CONCURRENCY) {
         const stats = await measureHttpLoad(scan, concurrency, ROUNDS);
         console.log(JSON.stringify({
@@ -92,35 +101,36 @@ async function main() {
       return;
     }
     console.log("# completeness: retrieval@8 over the labelled corpus (+distractors)");
-    const noise = await embedAll(distractors(40));
-    for (const c of labeledCases()) {
-      db.exec("DELETE FROM documents");
-      const caseDocs = await embedAll(c.docs);
-      db.transaction(() => {
-        for (const d of [...caseDocs, ...noise])
-          insert.run(d.sourceId, d.content, encodeEmbedding(d.vector));
-      })();
+    db.exec("DELETE FROM documents; INSERT OR IGNORE INTO projects(id,team_id,name) VALUES(2,1,'Sibling')");
+    await seedEvaluation(db);
+    let passed = 0;
+    const cases = labeledCases();
+    for (const c of cases) {
       const qv = await vec(c.question);
-      const hits = searchWithVector(qv, 8, 1);
+      const hits = pool ? await searchInPool(pool, qv, 8, 1) : searchWithVector(qv, 8, 1);
+      assert.deepEqual(hits, searchWithVector(qv, 8, 1));
       const prompt = memoryPrompt(c.question, formatChunks(hits));
-      const missing = missingPhrases(prompt, c.mustRetrieve);
+      const missing = retrievalIssues(c,hits.map(h=>({sourceId:h.source_id ?? "",content:h.content})));
+      if (!missing.length) passed++;
       const result: Record<string, unknown> = {
         case: c.name, retrievalOk: missing.length === 0,
         missingFacts: missing, retrieved: hits.map((h) => h.source_id),
       };
-      if (live && c.live) {
+      if (live) {
         const sent = ms();
         let answer = "";
         for await (const chunk of streamText(prompt, undefined, { timeoutMs: 30000 })) answer += chunk;
         result.live = {
           modelMs: Math.round(ms() - sent),
-          missingRequired: missingPhrases(answer, c.live.requires),
-          assertedForbidden: c.live.forbids.filter((f) => answer.toLowerCase().includes(f.toLowerCase())),
+          issues: gradeAnswer(c.name,answer,hits.map(h=>h.source_id ?? "")),
         };
       }
       console.log(JSON.stringify(result));
     }
+    console.log("Retrieval checks", passed, "/", cases.length);
+    if (passed !== cases.length) process.exitCode = 1;
   } finally {
+    await pool?.close();
     close();
   }
 }

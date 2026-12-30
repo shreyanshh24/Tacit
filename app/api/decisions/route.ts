@@ -1,11 +1,10 @@
-import { assumptionWarnings } from "@/lib/assumptionChanges";
+import {decisionDb,databaseError} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
 import { NextResponse } from "next/server";
-import { getDb, DecisionRow } from "@/lib/db";
+import {featureDb} from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
 import { runExtractForProject } from "@/lib/ingest";
-import { friendlyGeminiError } from "@/lib/gemini";
-import { createProjectSourceReview } from "@/lib/sourceAudit";
-import { createSourceReviewStateReader } from "@/lib/sourceReviewAcknowledgments";
+import { friendlyError } from "@/lib/llm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,28 +14,15 @@ export const maxDuration = 300;
 export async function GET() {
   const session = await getSession();
   if (session.projectId === null) return NextResponse.json({ decisions: [] });
-  const db = getDb();
-  const rows = db.prepare(`
-    SELECT d.*, COALESCE(v.version,1) AS version, v.previous_id AS replaces,
-      successor.decision_id AS supersededBy, v.changed_by AS changedBy, m.name AS changedByName,
-      v.changed_at AS changedAt, v.reason AS changeReason
-    FROM decisions d
-    LEFT JOIN decision_versions v ON v.project_id=d.project_id AND v.decision_id=d.id
-    LEFT JOIN decision_versions successor ON successor.project_id=d.project_id AND successor.previous_id=d.id
-    LEFT JOIN projects p ON p.id=d.project_id
-    LEFT JOIN members m ON m.id=v.changed_by AND m.team_id=p.team_id
-    WHERE d.project_id=? ORDER BY COALESCE(v.changed_at,d.ts) DESC,d.id DESC`)
-    .all(session.projectId) as (DecisionRow & {
-      version:number; replaces:number|null; supersededBy:number|null; changedBy:number|null;
-      changedByName:string|null; changedAt:string|null; changeReason:string|null;
-    })[];
-
-  const review = createProjectSourceReview(db, session.projectId);
-  const readReviewState = createSourceReviewStateReader(db, session.projectId, "decision");
-  const warnings = assumptionWarnings(db, session.projectId);
-  const decisions = rows.map((r) => {
+  const features=featureDb();
+  const project=requireProjectId(session.projectId);
+  const store=decisionDb();
+  const data=await Promise.all([store.history(project),store.warnings(project)]).catch(databaseError);
+  if(data instanceof Response) return data;
+  const [rows,warnings]=data;
+  const decisions = await Promise.all(rows.map(async (r) => {
     const sourceIds = safeParse(r.source_ids);
-    const sourceReview = review.decision(sourceIds, r.source_document_id);
+    const {sourceReview,sourceReviewState}=await features.decision(project,r.id,sourceIds,r.source_document_id);
     return {
       id: r.id,
       assumptionWarnings: warnings.get(r.id) ?? [],
@@ -57,9 +43,9 @@ export async function GET() {
       source_ids: sourceIds,
       source_document_id: r.source_document_id,
       sourceReview,
-      sourceReviewState: readReviewState(r.id, sourceReview),
+      sourceReviewState,
     };
-  });
+  }));
   return NextResponse.json({ decisions });
 }
 
@@ -74,7 +60,7 @@ export async function POST() {
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }
 

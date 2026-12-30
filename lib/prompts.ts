@@ -24,7 +24,7 @@ ${content}`;
 }
 
 // P2 — MEMORY (question -> plain, task-focused, cited answer)
-export function memoryPrompt(question: string, chunks: string): string {
+export function memoryPrompt(question: string, chunks: string, history: string[] = []): string {
   return `You are Tacit, the team's shared memory. Answer the question below for a busy, NON-TECHNICAL reader, using ONLY the retrieved context.
 
 How to answer:
@@ -32,13 +32,14 @@ How to answer:
 - If the question asks whether something is done/resolved (e.g. "is ticket X resolved?"), START with a clear verdict — **Yes**, **No**, **Partially**, or **Unclear** — then 2–4 short bullets of evidence.
 - If the question asks what happened with a feature or ticket (e.g. "what happened to the contacts work?"), give a short plain status: what got done, what's blocked, what's next, who's involved.
 - Keep it short and plain. No jargon, no code, no internal system names unless the reader would recognize them. Prefer a few tight bullets over long paragraphs.
-- Back every claim with its source id in square brackets, e.g. [CRM360-22] or [docs/04-decisions/ADR-009-kill-app-marketplace-v1.md].
+- Make one factual claim per sentence. Cite the exact document ID immediately after each claim, before punctuation. Only cite IDs from the document headers below. Never use a decision number as a document ID.
+- Separate the old policy, new policy and reason into distinct sentences. Cite the original for the old rule and the revision for the new rule. A reason needs a document that actually states it. If only the version history gives a reason, attribute it to decision history in plain text without square brackets. DECISION HISTORY is not a document ID. Never borrow the original citation. If one sentence truly compares two documents, cite both together [original ID, revision ID] using their actual IDs.
 - If the context doesn't answer it, say plainly what's missing and who likely knows (use the author/owner of the closest source). Never invent.
 - SUPERSEDED, FORMER RULE and WHY IT CHANGED annotations apply only to the named decision. Other rules in the same source may still apply. Use the stated current decision for current questions. Label former rules as historical. For why questions, distinguish the first recorded change from any later revisions. When the current rule is unavailable, explicitly say so. Never invent a reason or cite an old document as proof of a new rule.
 
 QUESTION: ${question}
 
-RETRIEVED CONTEXT:
+${history.length ? "DECISION HISTORY (metadata, separate from document text):\n" + history.join("\n") + "\n\n" : ""}RETRIEVED CONTEXT:
 ${chunks}`;
 }
 

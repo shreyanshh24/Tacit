@@ -1,8 +1,6 @@
-import { getSession } from "./session";
-import { getDb } from "./db";
+import type { getSession } from "./session";
+import {featureDb} from "@/lib/workspaceDb";
 
-export async function canAccessActivity(id: number) {
-  const session = await getSession();
-  return !!session.memberId && !!session.teamId && !!getDb()
-    .prepare("SELECT 1 FROM activities WHERE id=? AND team_id=?").get(id,session.teamId);
+export async function canAccessActivity(id:number,session:Awaited<ReturnType<typeof getSession>>) {
+  return !!session.memberId && !!session.teamId && await featureDb().access(session.teamId,id);
 }

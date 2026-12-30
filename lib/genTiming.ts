@@ -32,7 +32,7 @@ export async function streamWithTiming(
       firstTokenMs ??= performance.now() - start;
       chars += chunk.length;
     }
-    onChunk(chunk);
+    await onChunk(chunk);
   }
   return {
     firstTokenMs: firstTokenMs == null ? null : Math.round(firstTokenMs),

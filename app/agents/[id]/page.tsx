@@ -79,7 +79,12 @@ export default function AgentDetailPage() {
 
   async function deleteAgent() {
     if (!confirm("Delete this agent and all its runs? This cannot be undone.")) return;
-    await fetch(`/api/agents/${id}`, { method: "DELETE" });
+    const response=await fetch(`/api/agents/${id}`, { method: "DELETE" });
+    if(!response.ok){
+      const data=await response.json().catch(()=>null);
+      alert(data?.error ?? "Could not delete this agent.");
+      return;
+    }
     router.push("/agents");
   }
 
@@ -131,7 +136,7 @@ export default function AgentDetailPage() {
         await start();
       } else {
         const list: RunSummary[] = d.runs || [];
-        const running = list.find((r) => r.status === "running");
+        const running = list.find((r) => r.status === "running") ?? list.find(r=>r.status==="queued");
         setActiveRunId((running ?? list[0])?.id ?? null);
       }
     })();
@@ -154,7 +159,7 @@ export default function AgentDetailPage() {
       }
       setFailedRun(null);
       setRun(d.run);
-      if (d.run.status !== "running") {
+      if (d.run.status !== "running" && d.run.status !== "queued") {
         await loadAgent();
         return;
       }
@@ -170,13 +175,13 @@ export default function AgentDetailPage() {
   // Idle detection: pick up a watcher-triggered run while sitting on the page.
   useEffect(() => {
     const iv = setInterval(async () => {
-      if (run?.status === "running") return;
+      if (run?.status === "running" || run?.status==="queued") return;
       const d = await fetch(`/api/agents/${id}`)
         .then((r) => r.json())
         .catch(() => null);
       if (!d?.runs) return;
       setRuns(d.runs);
-      const running = d.runs.find((r: RunSummary) => r.status === "running");
+      const running = d.runs.find((r: RunSummary) => r.status === "running" || r.status==="queued");
       if (running && running.id !== activeRunId) setActiveRunId(running.id);
     }, 3000);
     return () => clearInterval(iv);
@@ -193,7 +198,7 @@ export default function AgentDetailPage() {
     );
   }
 
-  const isRunning = run?.status === "running" || starting;
+  const isRunning = run?.status === "running" || run?.status==="queued" || starting;
   const configStr = Object.entries(agent.config)
     .map(([k, v]) => `${k}: ${v}`)
     .join(" · ");
@@ -246,7 +251,7 @@ export default function AgentDetailPage() {
             disabled={isRunning}
             className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
           >
-            {isRunning ? "Running…" : "Run now"}
+            {run?.status==="queued" ? "Queued…" : isRunning ? "Running…" : "Run now"}
           </button>
         )}
       </div>

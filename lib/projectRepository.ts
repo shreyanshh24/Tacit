@@ -1,15 +1,12 @@
-import { getDb } from "./db";
+import {operationsDb} from "./workspaceDb";
 
 export function projectBinding(projectId: number) {
-  return getDb().prepare(`SELECT g.member_id, b.repo, b.repository_id FROM projects p
-    JOIN google_accounts g ON g.member_id=p.owner_member_id
-    LEFT JOIN github_projects b ON b.project_id=p.id AND b.member_id=g.member_id
-    WHERE p.id=?`).get(projectId) as {member_id:number; repo:string|null; repository_id:number|null}|undefined;
+  return operationsDb().binding(projectId);
 }
 
-export function repositoryForProject(projectId: number | null): string | undefined {
+export async function repositoryForProject(projectId: number | null): Promise<string | undefined> {
   if (projectId == null) return;
-  const verified = projectBinding(projectId);
+  const verified = await projectBinding(projectId);
   if (verified) return verified.repo ?? undefined;
   const raw = process.env.TACIT_SOURCE_REPOSITORIES?.trim();
   if (!raw) return;

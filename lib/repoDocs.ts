@@ -3,7 +3,7 @@
 // to the answer alongside the embedded main corpus. Prefers docs that are NEW on
 // the branch (branch-specific), then keyword-relevant ones.
 
-import { generateJSON, FAST_MODEL } from "./llm";
+import { generateJSON } from "./llm";
 import { listBranches, listRepoFiles, getFileContent, validateRepository } from "./github";
 import { repositoryForProject } from "./projectRepository";
 import { inProject } from "./githubAccount";
@@ -39,7 +39,7 @@ Which single branch is this question about? Answer "main" if it's general or unc
 Question: """${question.slice(0, 500)}"""
 Return JSON only: {"branch":"<one of the branches or main>"}`,
       undefined,
-      { model: FAST_MODEL, timeoutMs: 30_000 }
+      { fast: true, timeoutMs: 30_000 }
     );
     const b = String(r?.branch || "").trim();
     return b && b !== "main" && branches.includes(b) ? b : null;
@@ -100,7 +100,7 @@ async function fetchBranchDocs(
 
 /** Orchestrate detect + fetch. Returns [] when no branch is relevant. */
 export async function getBranchDocChunks(question: string, projectId: number): Promise<RetrievedDoc[]> {
-  const repo = repositoryForProject(projectId);
+  const repo = await repositoryForProject(projectId);
   if (!repo) return [];
   return inProject(projectId, repo, async () => {
     const branch = await detectBranch(question, repo);

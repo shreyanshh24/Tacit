@@ -1,6 +1,9 @@
-import type { Database } from "better-sqlite3";
-import { createProjectSourceReview } from "./sourceAudit";
-import { createSourceReviewStateReader, type ReviewRecord } from "./sourceReviewAcknowledgments";
+import {memberLock} from "./decisionVersions";
+import {answerReferences,candidateReason,decisionReferences,parseJson,referenceFlag,type SavedReference,type HistoryFlag} from "./sourceAudit";
+import {sql} from "./sqlDriver";
+import {one,rows,type Execute} from "./operationDriver";
+import {saveSourceReview,sourceReviewVersion,state as readState,undo,type ReviewRecord} from "./sourceReviewAcknowledgments";
+import {chatSources} from "./chatSources";
 
 export interface NeedsReviewItem {
   id: number;
@@ -22,42 +25,84 @@ export interface ProjectReviewLists {
 }
 
 type ReviewCandidate = {
+  status?:string; saved_at:string|null;
   id: number;
   type: ReviewRecord;
   title: string | null;
-  conversationId: number | null;
+  conversation_id: number | null;
   meta: string | null;
   sources: string | null;
-  sourceDocumentId: number | null;
+  source_document_id: number | null;
 };
 
-export function listProjectReviews(db: Database, projectId: number, memberId?: number): ProjectReviewLists {
-  return db.transaction(() => {
-    const rows = db.prepare(`
-      SELECT id, 'decision' AS type, title, NULL AS conversationId, NULL AS meta,
-             source_ids AS sources, source_document_id AS sourceDocumentId, datetime(ts) AS savedAt
-      FROM decisions
-      WHERE project_id = @projectId AND source_ids IS NOT NULL
-      UNION ALL
-      SELECT m.id, 'answer' AS type, c.title, c.id AS conversationId, m.meta,
-             m.sources, NULL AS sourceDocumentId, datetime(m.created_at) AS savedAt
-      FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id
-      WHERE c.project_id = @projectId AND m.role = 'assistant' AND m.status IS NOT 'streaming'
-        AND (m.meta IS NOT NULL OR m.sources IS NOT NULL)
-      ORDER BY savedAt DESC, type, id DESC
-    `).all({ projectId }) as ReviewCandidate[];
 
-    const review = createProjectSourceReview(db, projectId);
-    const readState = {
-      decision: createSourceReviewStateReader(db, projectId, "decision", memberId),
-      answer: createSourceReviewStateReader(db, projectId, "answer", memberId),
-    };
+type Match={id:number;sourceId:string|null;candidate:number|boolean;quarantinedAt:string|null};
 
+function* inspect(project:number,refs:SavedReference[],pg:boolean){
+  const flags=new Map<string,HistoryFlag>();
+  const base=`SELECT d.id,d.source_id AS "sourceId",(${candidateReason(true,pg)}) IS NOT NULL AS candidate,
+    d.quarantined_at AS "quarantinedAt" FROM @.documents d WHERE project_id=?`;
+  for(const ref of refs){
+    const path=ref.sourceId;
+    const filter=(ref.source!==null?" AND source=?":"")+(ref.content!==null?" AND content=?":"");
+    const args=[ref.source,ref.content].filter(v=>v!==null);
+    let matches:Match[]=[];
+    if(ref.documentId!==null){
+      matches=yield* rows<Match>(sql(base+` AND id=? AND (CAST(? AS text) IS NULL OR source_id=? OR
+        (NULLIF(trim(source_id),'') IS NULL AND CAST(id AS text)=?))`+filter,project,ref.documentId,path,path,path,...args));
+    }
+    if(!matches.length && path!==null){
+      matches=yield* rows<Match>(sql(base+" AND source_id=?"+filter+(ref.content===null?" AND superseded_at IS NULL":"")+" ORDER BY id",project,path,...args));
+    }
+    const flag=referenceFlag(ref,matches);
+    if(flag) flags.set(JSON.stringify(flag),flag);
+  }
+  return [...flags.values()];
+}
+
+export function reviews<A extends boolean>(run:Execute<A>,pg:boolean){
+  return {
+    list:(project:number,member?:number)=>run(list(project,member,pg),true),
+    decision:(project:number,id:number,paths:unknown,doc:number|null)=>run((function*(){
+      const flags=yield* inspect(project,decisionReferences(paths,doc),pg);
+      return {sourceReview:flags,sourceReviewState:yield* readState(project,"decision",id,flags)};
+    })()),
+    answer:(project:number,id:number,meta:string|null,sources:string|null)=>run((function*(){
+      const flags=yield* inspect(project,answerReferences(meta,sources),pg);
+      return {...yield* chatSources(project,meta,sources),sourceReview:flags,sourceReviewState:yield* readState(project,"answer",id,flags)};
+    })()),
+    undo:(project:number,type:ReviewRecord,id:number,member:number,token:string)=>run(undo(project,type,id,member,token,pg),true),
+    mark:(project:number,type:ReviewRecord,id:number,member:number,version:string)=>run((function*(){
+      if(!(yield memberLock(project,member,pg)).length) return {status:403,error:"Invalid project membership."} as const;
+      const row=type==="decision"
+        ?yield* one<ReviewCandidate>(sql("SELECT source_ids AS sources,source_document_id FROM @.decisions WHERE id=? AND project_id=?",id,project))
+        :yield* one<ReviewCandidate>(sql(`SELECT m.meta,m.sources,m.status FROM @.chat_messages m JOIN @.chat_conversations c ON c.id=m.conversation_id
+          WHERE m.id=? AND m.role='assistant' AND c.project_id=?`,id,project));
+      if(!row) return {status:404,error:"Saved record not found."} as const;
+      if(row.status==="streaming") return {status:409,error:"Wait for the answer to finish."} as const;
+      const flags=yield* inspect(project,type==="decision"?decisionReferences(parseJson(row.sources),row.source_document_id):answerReferences(row.meta,row.sources),pg);
+      if(sourceReviewVersion(flags)!==version) return {status:409,error:"The source flags have changed. Reload the record before reviewing it."} as const;
+      yield* saveSourceReview(project,type,id,version,member);
+      return {status:200,sourceReviewState:yield* readState(project,type,id,flags)} as const;
+    })(),true),
+  };
+}
+
+function* list(project:number,member:number|undefined,pg:boolean){
+    const candidates=yield* rows<ReviewCandidate>(sql(`
+      SELECT id,'decision' AS type,title,NULL AS conversation_id,NULL AS meta,source_ids AS sources,
+        source_document_id,ts AS saved_at FROM @.decisions WHERE project_id=? AND source_ids IS NOT NULL
+      UNION ALL SELECT m.id,'answer',c.title,c.id,m.meta,m.sources,NULL,m.created_at
+        FROM @.chat_messages m JOIN @.chat_conversations c ON c.id=m.conversation_id
+        WHERE c.project_id=? AND m.role='assistant' AND m.status IS DISTINCT FROM 'streaming'
+        AND (m.meta IS NOT NULL OR m.sources IS NOT NULL)`,project,project));
+    const time=(s:string|null)=>s?Date.parse(s)||0:0;
+    candidates.sort((a,b)=>time(b.saved_at)-time(a.saved_at)||a.type.localeCompare(b.type)||b.id-a.id);
     const items: NeedsReviewItem[] = [];
     const reviewedItems: ReviewedItem[] = [];
-    for (const { id, type, title, conversationId, meta, sources, sourceDocumentId } of rows) {
-      const flags = type === "decision" ? review.savedDecision(sources, sourceDocumentId) : review.answer(meta, sources);
-      const state = readState[type](id, flags);
+    for (const { id, type, title, conversation_id:conversationId, meta, sources, source_document_id:sourceDocumentId } of candidates) {
+      const flags=yield* inspect(project,type==="decision"?decisionReferences(parseJson(sources),sourceDocumentId):answerReferences(meta,sources),pg);
+      const state=yield* readState(project,type,id,flags,member);
       if (!state) continue;
       const item: NeedsReviewItem = {
         id,
@@ -76,5 +121,4 @@ export function listProjectReviews(db: Database, projectId: number, memberId?: n
     }
     reviewedItems.sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt));
     return { items, reviewedItems };
-  })();
 }

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
-import { findScrumDecisionMemory, normalizeScrumTicket } from "@/lib/agents/scrumDecisionMemory";
-import { getDb } from "@/lib/db";
+import { normalizeScrumTicket } from "@/lib/agents/scrumDecisionMemory";
+import {decisionDb,databaseError} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +15,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: "Enter a Jira issue key such as TEAM-42." }, { status: 400 });
   }
 
-  const decisions = findScrumDecisionMemory(getDb(), agent.project_id, [ticket])
+  const matches=await decisionDb().memory(requireProjectId(agent.project_id),[ticket]).catch(databaseError);
+  if(matches instanceof Response) return matches;
+  const decisions = matches
     .map(({ entry, relatedVia }) => ({ ...entry, relatedVia }));
   return NextResponse.json({ ticket, decisions }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { getDb, ChatMessageRow, ChatConversationRow } from "@/lib/db";
+import {featureDb} from "@/lib/workspaceDb";
+import { chatHistory,databaseError } from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
-import { createProjectSourceReview } from "@/lib/sourceAudit";
-import { createSourceReviewStateReader } from "@/lib/sourceReviewAcknowledgments";
-import { createChatSourceReader } from "@/lib/chatSources";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,25 +16,19 @@ export async function GET(
   if (session.projectId === null) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
-  const db = getDb();
-  const conv = db
-    .prepare("SELECT * FROM chat_conversations WHERE id = ? AND project_id = ?")
-    .get(Number(id), session.projectId) as ChatConversationRow | undefined;
+  let conv;
+  try {
+    conv = Number.isSafeInteger(Number(id)) ? await chatHistory(session,Number(id)) : null;
+  } catch(error) { return databaseError(error); }
   if (!conv) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+  const rows=conv.messages;
+  // Source review and citation enrichment still use the live document store.
+  const features=featureDb();
 
-  const rows = db
-    .prepare(
-      "SELECT * FROM chat_messages WHERE conversation_id = ? ORDER BY id ASC"
-    )
-    .all(Number(id)) as ChatMessageRow[];
-
-  const review = createProjectSourceReview(db, session.projectId);
-  const readReviewState = createSourceReviewStateReader(db, session.projectId, "answer");
-  const readChatSources = createChatSourceReader(db, session.projectId);
-  const messages = rows.map((r) => {
-    const { sources, cards } = r.role === "assistant"
-      ? readChatSources(r.meta, r.sources) : { sources: null, cards: null };
-    const sourceReview = r.role === "assistant" ? review.answer(r.meta ?? null, r.sources) : [];
+  const messages = await Promise.all(rows.map(async (r) => {
+    const {sources,cards,sourceReview,sourceReviewState}=r.role==="assistant"
+      ? await features.answer(session.projectId!,r.id,r.meta??null,r.sources)
+      : {sources:null,cards:null,sourceReview:[],sourceReviewState:null};
     return {
       id: r.id,
       role: r.role,
@@ -46,9 +38,9 @@ export async function GET(
       sources,
       cards,
       sourceReview,
-      sourceReviewState: r.status === "streaming" ? null : readReviewState(r.id, sourceReview),
+      sourceReviewState: r.status === "streaming" ? null : sourceReviewState,
     };
-  });
+  }));
 
   return NextResponse.json({
     id: Number(id),

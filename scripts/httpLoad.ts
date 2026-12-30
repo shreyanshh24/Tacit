@@ -3,13 +3,13 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Isolate scan and queueing costs from generation, auth and browser rendering.
-export async function measureHttpLoad(scan: () => void, callers: number, repeats: number) {
+export async function measureHttpLoad(scan: () => unknown, callers: number, repeats: number) {
   const scans: number[] = [], requests: number[] = [], rounds: number[] = [];
   const histogram = monitorEventLoopDelay({ resolution: 5 });
-  const server = createServer((_req, res) => {
+  const server = createServer(async (_req, res) => {
     const start = performance.now();
     try {
-      scan();
+      await scan();
       scans.push(performance.now() - start);
       res.writeHead(204).end();
     } catch {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb, AgentRunRow } from "@/lib/db";
+import {operationReads,databaseError} from "@/lib/workspaceDb";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
@@ -13,10 +13,8 @@ export async function GET(
   const { id, runId } = await params;
   const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const db = getDb();
-  const run = db
-    .prepare("SELECT * FROM agent_runs WHERE id = ? AND agent_id = ?")
-    .get(Number(runId), agent.id) as AgentRunRow | undefined;
+  const run=await operationReads().run(agent.project_id!,agent.id,Number(runId)).catch(databaseError);
+  if(run instanceof Response) return run;
   if (!run) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   return NextResponse.json({

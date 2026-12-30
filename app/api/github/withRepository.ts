@@ -7,7 +7,7 @@ export async function withRepository(read: (repo: string) => Promise<object>) {
   const { projectId } = await getSession();
   if (!projectId) return Response.json({ error: "Select a project." }, { status: 403 });
   try {
-    const repo = repositoryForProject(projectId);
+    const repo = await repositoryForProject(projectId);
     if (!repo) return Response.json({ error: "No repository assigned." }, { status: 404 });
     return await inProject(projectId, repo, async () => {
       await validateRepository(repo);

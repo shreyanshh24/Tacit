@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDb, ProjectRow } from "@/lib/db";
+import { workspaceDb, databaseError } from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
-import { PROJECT_SUMMARY_COLUMNS } from "@/lib/projectSummary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,11 +8,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const session = await getSession();
   if (!session.teamId) return NextResponse.json({ projects: [] });
-  const db = getDb();
-  const projects = db
-    .prepare(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM projects WHERE team_id = ? ORDER BY created_at ASC`)
-    .all(session.teamId) as ProjectRow[];
-  return NextResponse.json({ projects });
+  try {
+    return NextResponse.json({ projects: await workspaceDb().projects(session.teamId) });
+  } catch (error) { return databaseError(error); }
 }
 
 export async function POST(req: Request) {
@@ -28,14 +25,10 @@ export async function POST(req: Request) {
   if (!name || typeof name !== "string" || !name.trim()) {
     return NextResponse.json({ error: "Project name is required" }, { status: 400 });
   }
-  const db = getDb();
-  const res = db
-    .prepare(
-      "INSERT INTO projects (team_id, name, owner_member_id) VALUES (?, ?, ?)"
-    )
-    .run(session.teamId, name.trim(), session.memberId);
-  const project = db
-    .prepare(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM projects WHERE id = ?`)
-    .get(Number(res.lastInsertRowid)) as ProjectRow;
-  return NextResponse.json({ project });
+  try {
+    const project = await workspaceDb().createProject(
+      {teamId:session.teamId, memberId:session.memberId}, name.trim()
+    );
+    return NextResponse.json({ project });
+  } catch (error) { return databaseError(error); }
 }

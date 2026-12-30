@@ -1,8 +1,10 @@
+import { VerificationError } from "@/lib/database";
+import { databaseError } from "@/lib/workspaceDb";
 import { NextResponse } from "next/server";
 import { search, formatChunks } from "@/lib/retrieval";
 import { foresightPrompt } from "@/lib/prompts";
 import { buildStreamingResponse } from "@/lib/stream";
-import { friendlyGeminiError } from "@/lib/gemini";
+import { friendlyError } from "@/lib/llm";
 import { logActivity } from "@/lib/activity";
 import { getSession } from "@/lib/session";
 
@@ -41,7 +43,8 @@ export async function POST(req: Request) {
 
     return buildStreamingResponse(prompt, sources);
   } catch (e) {
+    if(e instanceof VerificationError) return databaseError(e);
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }

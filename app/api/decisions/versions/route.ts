@@ -1,6 +1,6 @@
-import { getDb } from "@/lib/db";
+import {decisionDb} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
 import { getSession } from "@/lib/session";
-import { supersedeDecision } from "@/lib/decisionVersions";
 
 export const runtime = "nodejs";
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   } else if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 4000 ||
       (body.title !== undefined && (typeof body.title !== "string" || body.title.length > 200))) return invalid();
 
-  const {status,...result} = supersedeDecision(getDb(),projectId,memberId,body.replacementId !== undefined
+  const {status,...result} = await decisionDb().revise(requireProjectId(projectId),memberId,body.replacementId !== undefined
     ? {...base,replacementId:body.replacementId}
     : {...base,text:body.text.trim(),title:body.title?.trim()});
   return Response.json(result,{status});

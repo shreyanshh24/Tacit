@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-import { getDb, type DecisionRow, type DocumentRow } from "@/lib/db";
+
 import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type SourceRow = Pick<DocumentRow,
-  "id" | "source" | "source_id" | "title" | "author" | "ts" | "content" |
-  "linked_jira_key" | "linked_jira_url"
-> & { quarantined_at: string | null; superseded_at: string | null; source_deleted_at: string | null };
-
-const columns = `id, source, source_id, title, author, ts, content, linked_jira_key, linked_jira_url,
-  quarantined_at, superseded_at, source_deleted_at`;
+import type {SourceRow} from "@/lib/memoryStore";
+import {requireProjectId} from "@/lib/projectScope";
+import {decisionDb,memoryDb,databaseError} from "@/lib/workspaceDb";
 
 function sourcePaths(value: string | null): string[] {
   try {
@@ -36,25 +32,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   });
   if (projectId === null || !Number.isSafeInteger(decisionId) || decisionId <= 0 || !ref) return unavailable();
 
-  const db = getDb();
-  const decision = db.prepare(`
-    SELECT source_ids, source_document_id FROM decisions WHERE id = ? AND project_id = ?
-  `).get(decisionId, projectId) as Pick<DecisionRow, "source_ids" | "source_document_id"> | undefined;
+  const decision=await decisionDb().source(requireProjectId(projectId),decisionId).catch(databaseError);
+  if(decision instanceof Response) return decision;
   if (!decision) return unavailable();
   const paths = sourcePaths(decision.source_ids);
   if (!paths.includes(ref)) return unavailable();
 
+  const matches=await memoryDb().versions(requireProjectId(projectId),
+    decision.source_document_id!==null?{id:decision.source_document_id}:{path:ref}).catch(databaseError);
+  if(matches instanceof Response) return matches;
   let document: SourceRow | undefined;
   if (decision.source_document_id !== null) {
     // An exact reference must never resolve to a replacement that shares its path.
-    document = db.prepare(`
-      SELECT ${columns} FROM documents WHERE project_id = ? AND id = ?
-    `).get(projectId, decision.source_document_id) as SourceRow | undefined;
+    document=matches[0];
     if (!document || (document.source_id?.trim() ? document.source_id : String(document.id)) !== ref) return unavailable();
   } else {
-    const matches = db.prepare(`
-      SELECT ${columns} FROM documents WHERE project_id = ? AND source_id = ? AND superseded_at IS NULL LIMIT 2
-    `).all(projectId, ref) as SourceRow[];
+
     if (matches.length > 1) {
       return NextResponse.json({ error: "Multiple documents match this saved source path." }, { status: 409, headers });
     }

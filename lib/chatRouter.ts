@@ -1,7 +1,7 @@
 // Intent classification for the unified Chat. A cheap, fast (Haiku) call maps a
 // free-text message to one capability mode. Slash-commands bypass it.
 
-import { generateJSON, FAST_MODEL } from "./llm";
+import { generateJSON } from "./llm";
 import type { ChatMode } from "./handlers";
 
 export const MODES: ChatMode[] = [
@@ -85,7 +85,7 @@ Return JSON only: {"mode":"<memory|foresight|assumptions|decisions|capture|small
 
   try {
     const r = await generateJSON<{ mode?: string }>(prompt, undefined, {
-      model: FAST_MODEL,
+      fast: true,
       timeoutMs: 8_000,
     });
     const m = String(r?.mode || "").toLowerCase() as ChatMode;

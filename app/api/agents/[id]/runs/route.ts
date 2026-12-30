@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb, AgentRunRow } from "@/lib/db";
+import {operationReads,databaseError} from "@/lib/workspaceDb";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
@@ -13,10 +13,8 @@ export async function GET(
   const { id } = await params;
   const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const db = getDb();
-  const rows = db
-    .prepare("SELECT * FROM agent_runs WHERE agent_id = ? ORDER BY id DESC LIMIT 20")
-    .all(agent.id) as AgentRunRow[];
+  const rows=await operationReads().runs(agent.project_id!,agent.id).catch(databaseError);
+  if(rows instanceof Response) return rows;
   const runs = rows.map((r) => ({
     id: r.id,
     status: r.status,

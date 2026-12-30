@@ -1,6 +1,5 @@
 import { getSession } from "@/lib/session";
-import { getDb } from "@/lib/db";
-import { reviewProposal } from "@/lib/agents/scrumProposals";
+import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
 
 function forbidden() {
   return Response.json({ error: "Select a project and member first." }, { status: 403 });
@@ -9,9 +8,8 @@ function forbidden() {
 export async function GET() {
   const { projectId, memberId } = await getSession();
   if (!projectId || !memberId) return forbidden();
-  const rows = getDb().prepare(`SELECT p.id, p.run_id, p.created_at, p.payload, e.filename, e.transcript
-    FROM scrum_proposals p JOIN scrum_evidence e ON e.run_id=p.run_id
-    WHERE p.project_id=? AND p.status='pending' ORDER BY p.id DESC`).all(projectId) as {payload: string}[];
+  const rows=await operationReads().proposals(projectId).catch(databaseError);
+  if(rows instanceof Response) return rows;
   return Response.json({ proposals: rows.map(({ payload, ...row }) => ({ ...JSON.parse(payload), ...row })) },
     { headers: { "Cache-Control": "no-store" } });
 }
@@ -24,6 +22,6 @@ export async function POST(req: Request) {
   if (!Number.isSafeInteger(body?.id) || body.id <= 0 || !["approve", "reject"].includes(body.action)) {
     return Response.json({ error: "Choose a proposal and approve or reject it." }, { status: 400 });
   }
-  const { status, ...result } = reviewProposal(getDb(), projectId, memberId, body.id, body.action);
+  const { status, ...result } = await operationsDb().review(projectId, memberId, body.id, body.action);
   return Response.json(result, { status });
 }

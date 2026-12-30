@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { getSession, hashToken, SESSION_COOKIE } from "@/lib/session";
-import { getDb } from "@/lib/db";
+import {operationsDb} from "@/lib/workspaceDb";
 import { githubConfig, connect, exchange } from "@/lib/githubAccount";
 import { projectBinding } from "@/lib/projectRepository";
 
@@ -31,16 +31,10 @@ export async function GET(req: Request) {
     !verifier ||
     !memberId ||
     !projectId ||
-    projectBinding(projectId)?.member_id !== memberId
+    (await projectBinding(projectId))?.member_id !== memberId
   )
     return finish("failed");
-  const used = getDb()
-    .prepare(
-      `DELETE FROM github_attempts WHERE state_hash=? AND session_hash=?
-    AND member_id=? AND project_id=? AND expires_at>?`,
-    )
-    .run(hashToken(state), hashToken(session), memberId, projectId, Date.now());
-  if (!used.changes) return finish("failed");
+  if (!await operationsDb().consume(projectId,memberId,hashToken(state),hashToken(session),Date.now())) return finish("failed");
   jar.delete("tacit_github_pkce");
   try {
     const grant = await exchange({

@@ -3,7 +3,8 @@
 // stack duplicate jobs.
 
 import cron, { ScheduledTask } from "node-cron";
-import { getDb, AgentRow } from "../db";
+import {operationsDb} from "../workspaceDb";
+import type {AgentRow} from "../db";
 import { runAgent } from "./runner";
 import { scanScrumFolder } from "./scrumWatch";
 
@@ -17,19 +18,15 @@ if (!g.__tacitCron) g.__tacitCron = { started: false, tasks: new Map() };
 const state = g.__tacitCron;
 
 /** Register cron jobs for all enabled, scheduled agents (idempotent). */
-export function initScheduler(): void {
+export async function initScheduler(): Promise<void> {
   if (state.started) return;
   state.started = true;
   try {
-    const db = getDb();
-    const agents = db
-      .prepare(
-        "SELECT * FROM agents WHERE enabled = 1 AND schedule_cron IS NOT NULL AND schedule_cron <> ''"
-      )
-      .all() as AgentRow[];
+    const agents=await operationsDb().scheduled();
     for (const a of agents) scheduleAgent(a);
     console.log(`[tacit] scheduler started with ${agents.length} scheduled agent(s)`);
   } catch (e) {
+    state.started=false;
     console.error("[tacit] scheduler init failed", e);
   }
 }
@@ -42,11 +39,11 @@ export function scheduleAgent(a: AgentRow): void {
     prev.stop();
     state.tasks.delete(a.id);
   }
-  const task = cron.schedule(a.schedule_cron, () => {
+  const task = cron.schedule(a.schedule_cron, async () => {
     // Scrum agents scan their folder (one run per new transcript); others just run.
     if (a.type === "scrum") {
       try {
-        scanScrumFolder(a.id);
+        await scanScrumFolder(a.id);
       } catch (e) {
         console.error(`[tacit] scrum scan for agent ${a.id} failed`, e);
       }

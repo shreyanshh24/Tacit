@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { friendlyError } from "@/lib/llm";
 import { startChatTurn } from "@/lib/chatRunner";
-import { getDb } from "@/lib/db";
+import { liveDb } from "@/lib/workspaceDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,8 +26,7 @@ export async function POST(req: Request) {
     }
     const conversationId = body?.conversationId ?? null;
     if (conversationId !== null && (!Number.isSafeInteger(conversationId) ||
-        !getDb().prepare("SELECT 1 FROM chat_conversations WHERE id = ? AND project_id = ?")
-          .get(conversationId, session.projectId))) {
+        !(await liveDb().owns(session,conversationId)))) {
       return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
     }
     const started = await startChatTurn({

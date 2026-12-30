@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/session";
-import { getDb } from "@/lib/db";
-import { resolveAssumption, RESOLUTION_STATES, type ResolutionStatus } from "@/lib/assumptionChanges";
+import {decisionDb} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
+import { RESOLUTION_STATES, type ResolutionStatus } from "@/lib/assumptionChanges";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   }
   const explanation = typeof body.explanation === "string" ? body.explanation.slice(0, 2000) : null;
 
-  const result = resolveAssumption(getDb(), projectId, {
+  const result = await decisionDb().resolve(requireProjectId(projectId), {
     assumptionId, decisionId, status: status as ResolutionStatus, memberId, explanation,
   });
   return result.status === 200 ? Response.json({ ok: true }) : error(result.error!, result.status);

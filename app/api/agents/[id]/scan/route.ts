@@ -14,7 +14,7 @@ export async function POST(
   try {
     const agent = await getProjectAgent(id);
     if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const result = scanScrumFolder(agent.id);
+    const result = await scanScrumFolder(agent.id);
     return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(

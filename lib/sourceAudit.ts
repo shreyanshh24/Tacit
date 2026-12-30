@@ -15,12 +15,13 @@ function auditColumns(db: Database) {
     .map((column) => column.name));
 }
 
-function candidateReason(hasSyncOrigin: boolean) {
+export function candidateReason(hasSyncOrigin: boolean,pg=false) {
+  const path=(glob:string)=>pg ? `LIKE '${glob.replace('*','%')}'` : `GLOB '${glob}'`;
   return `CASE
     ${hasSyncOrigin ? "WHEN d.sync_origin IS NOT NULL THEN NULL" : ""}
-    WHEN d.source IN ('drive', 'transcript') AND d.source_id GLOB 'crm360/*' THEN 'legacy-crm360'
-    WHEN d.source = 'docs' AND lower(d.source_id) GLOB 'docs/*.md' THEN 'legacy-repo-path'
-    WHEN d.source = 'transcript' AND d.source_id GLOB 'transcripts/*' THEN 'ambiguous-transcript-path'
+    WHEN d.source IN ('drive', 'transcript') AND d.source_id ${path('crm360/*')} THEN 'legacy-crm360'
+    WHEN d.source = 'docs' AND lower(d.source_id) ${path('docs/*.md')} THEN 'legacy-repo-path'
+    WHEN d.source = 'transcript' AND d.source_id ${path('transcripts/*')} THEN 'ambiguous-transcript-path'
     WHEN d.source = 'transcript' THEN 'unknown-transcript-origin'
   END`;
 }
@@ -62,7 +63,7 @@ export function setSharedSourceQuarantine(
   return result.changes === 1;
 }
 
-interface SavedReference {
+export interface SavedReference {
   sourceId: string | null;
   documentId: number | null;
   source: string | null;
@@ -75,7 +76,7 @@ export interface HistoryFlag {
   documentIds: number[];
 }
 
-function parseJson(value: string | null): unknown {
+export function parseJson(value: string | null): unknown {
   try {
     return value ? JSON.parse(value) : null;
   } catch {
@@ -88,7 +89,7 @@ function object(value: unknown): Record<string, unknown> | undefined {
     ? value as Record<string, unknown> : undefined;
 }
 
-function decisionReferences(value: unknown, sourceDocumentId?: unknown): SavedReference[] {
+export function decisionReferences(value: unknown, sourceDocumentId?: unknown): SavedReference[] {
   const documentId = typeof sourceDocumentId === "number" && Number.isSafeInteger(sourceDocumentId) &&
     sourceDocumentId > 0 ? sourceDocumentId : null;
   const paths = Array.isArray(value) ? value.filter((sourceId): sourceId is string =>
@@ -100,7 +101,7 @@ function decisionReferences(value: unknown, sourceDocumentId?: unknown): SavedRe
   }));
 }
 
-function answerReferences(meta: string | null, sources: string | null): SavedReference[] {
+export function answerReferences(meta: string | null, sources: string | null): SavedReference[] {
   const legacy = parseJson(sources);
   const metadata = object(parseJson(meta));
   const savedSources = metadata?.sources ?? object(legacy)?.sources ?? legacy;
@@ -130,7 +131,7 @@ function answerReferences(meta: string | null, sources: string | null): SavedRef
   return references;
 }
 
-function looksLikeLegacyPath({ sourceId, source }: SavedReference): boolean {
+export function looksLikeLegacyPath({ sourceId, source }: SavedReference): boolean {
   if (!sourceId) return false;
   if (/^crm360\//.test(sourceId)) return !source || source === "drive" || source === "transcript";
   if (/^docs\/.*\.md$/i.test(sourceId)) return !source || source === "docs";
@@ -165,21 +166,8 @@ function createReferenceReviewer(db: Database) {
       const params = { ...ref, projectId };
       const exact = ref.documentId === null ? undefined : byDocumentId.get(params) as Match | undefined;
       const matches = exact ? [exact] : bySourceId.all(params) as Match[];
-      const shared = matches.filter((row) => row.candidate);
-      let flag: HistoryFlag;
-      if (shared.length) {
-        const allMatchesQuarantined = shared.length === matches.length &&
-          shared.every((candidate) => candidate.quarantinedAt !== null);
-        flag = {
-          sourceId: ref.sourceId ?? shared[0].sourceId,
-          status: allMatchesQuarantined ? "quarantined-source" : "possible-shared-source",
-          documentIds: shared.map(({ id }) => id),
-        };
-      } else if (!matches.length && looksLikeLegacyPath(ref)) {
-        flag = { sourceId: ref.sourceId, status: "legacy-path-only", documentIds: [] };
-      } else {
-        continue;
-      }
+      const flag=referenceFlag(ref,matches);
+      if(!flag) continue;
       flags.set(JSON.stringify(flag), flag);
     }
     return [...flags.values()];
@@ -243,4 +231,23 @@ export function auditSharedSourceHistory(db: Database) {
     });
 
   return { coverage, decisions, answers };
+}
+
+export function referenceFlag(ref:SavedReference,matches:{id:number;sourceId:string|null;candidate:number|boolean;quarantinedAt:string|null}[]){
+    const shared = matches.filter((row) => row.candidate);
+    let flag: HistoryFlag;
+    if (shared.length) {
+      const allMatchesQuarantined = shared.length === matches.length &&
+        shared.every((candidate) => candidate.quarantinedAt !== null);
+      flag = {
+        sourceId: ref.sourceId ?? shared[0].sourceId,
+        status: allMatchesQuarantined ? "quarantined-source" : "possible-shared-source",
+        documentIds: shared.map(({ id }) => id),
+      };
+    } else if (!matches.length && looksLikeLegacyPath(ref)) {
+      flag = { sourceId: ref.sourceId, status: "legacy-path-only", documentIds: [] };
+    } else {
+      return;
+    }
+    return flag;
 }

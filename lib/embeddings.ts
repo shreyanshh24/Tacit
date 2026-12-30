@@ -43,20 +43,4 @@ export function encodeEmbedding(vec: number[]): Buffer {
   return Buffer.from(f.buffer, f.byteOffset, f.byteLength);
 }
 
-export function decodeEmbedding(value: unknown): number[] | null {
-  if (value == null) return null;
-  if (typeof value === "string") {
-    try {
-      const v = JSON.parse(value);
-      return Array.isArray(v) ? (v as number[]) : null;
-    } catch {
-      return null;
-    }
-  }
-  if (value instanceof Uint8Array) {
-    if (value.byteLength % 4 !== 0) return null;
-    const f = new Float32Array(value.buffer, value.byteOffset, value.byteLength / 4);
-    return Array.from(f);
-  }
-  return null;
-}
+export { decodeEmbedding } from "./vectorMath.mjs";

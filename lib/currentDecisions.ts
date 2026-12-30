@@ -15,12 +15,56 @@ export interface SupersededSource {
   documentId: number;
   supersededDecisionId: number;
   currentDecisionId: number | null;
+  currentDocumentId: number | null;
+  direct: number;
   previousTitle: string | null;
   currentTitle: string | null;
   currentDecision: string | null;
   /** Why the retrieved source's decision was superseded (reason on the first edge). */
   changeReason: string | null;
 }
+
+export const successorSql=`
+    WITH RECURSIVE
+    start(doc_id, decision_id, reason) AS (
+      SELECT d.source_document_id, d.id,
+             (SELECT v.reason FROM decision_versions v
+              WHERE v.previous_id = d.id AND v.project_id = @projectId)
+      FROM decisions d
+      WHERE d.project_id = @projectId
+        AND d.source_document_id IN (SELECT value FROM json_each(@docIds))
+        AND EXISTS (
+          SELECT 1 FROM decision_versions v
+          WHERE v.previous_id = d.id AND v.project_id = @projectId
+        )
+    ),
+    chain(doc_id, start_id, cur_id, reason) AS (
+      SELECT doc_id, decision_id, decision_id, reason FROM start
+      UNION
+      SELECT c.doc_id, c.start_id, v.decision_id, c.reason
+      FROM chain c
+      JOIN decision_versions v
+        ON v.previous_id = c.cur_id AND v.project_id = @projectId
+    )
+    SELECT c.doc_id        AS "documentId",
+           c.start_id      AS "supersededDecisionId",
+           original.title  AS "previousTitle",
+           d.id            AS "currentDecisionId",
+           d.source_document_id AS "currentDocumentId",
+           EXISTS (SELECT 1 FROM decision_versions edge WHERE edge.project_id=@projectId
+             AND edge.previous_id=c.start_id AND edge.decision_id=d.id) AS direct,
+           d.source_ids, d.source_document_id,
+           d.title         AS "currentTitle",
+           d.decision      AS "currentDecision",
+           c.reason        AS "changeReason"
+    FROM chain c
+    JOIN decisions original ON original.id=c.start_id AND original.project_id=@projectId
+    LEFT JOIN decisions d ON d.id = c.cur_id AND ${eligibleTip}
+    WHERE NOT EXISTS (
+      SELECT 1 FROM decision_versions v
+      WHERE v.previous_id = c.cur_id AND v.project_id = @projectId
+    ) ORDER BY c.doc_id, c.start_id
+  `;
 
 /**
  * For a set of retrieved document ids, find those that are the recorded source
@@ -39,47 +83,7 @@ export function supersededSourceMap(
   const map = new Map<number, SupersededSource[]>();
   if (!documentIds.length) return map;
 
-  const rows = db
-    .prepare(
-      `
-    WITH RECURSIVE
-    start(doc_id, decision_id, reason) AS (
-      SELECT d.source_document_id, d.id,
-             (SELECT v.reason FROM decision_versions v
-              WHERE v.previous_id = d.id AND v.project_id = @projectId)
-      FROM decisions d
-      WHERE d.project_id = @projectId
-        AND d.source_document_id IN (SELECT value FROM json_each(@docIds))
-        AND EXISTS (
-          SELECT 1 FROM decision_versions v
-          WHERE v.previous_id = d.id AND v.project_id = @projectId
-        )
-    ),
-    chain(doc_id, start_id, cur_id, reason) AS (
-      SELECT doc_id, decision_id, decision_id, reason FROM start
-      UNION ALL
-      SELECT c.doc_id, c.start_id, v.decision_id, c.reason
-      FROM chain c
-      JOIN decision_versions v
-        ON v.previous_id = c.cur_id AND v.project_id = @projectId
-    )
-    SELECT c.doc_id        AS documentId,
-           c.start_id      AS supersededDecisionId,
-           original.title  AS previousTitle,
-           d.id            AS currentDecisionId,
-           d.source_ids, d.source_document_id,
-           d.title         AS currentTitle,
-           d.decision      AS currentDecision,
-           c.reason        AS changeReason
-    FROM chain c
-    JOIN decisions original ON original.id=c.start_id AND original.project_id=@projectId
-    LEFT JOIN decisions d ON d.id = c.cur_id AND ${eligibleTip}
-    WHERE NOT EXISTS (
-      SELECT 1 FROM decision_versions v
-      WHERE v.previous_id = c.cur_id AND v.project_id = @projectId
-    ) ORDER BY c.doc_id, c.start_id
-  `,
-    )
+  const rows = db.prepare(successorSql)
     .all({ projectId, docIds: JSON.stringify([...documentIds]) }) as (SupersededSource & {
       source_ids: string | null; source_document_id: number | null;
     })[];
@@ -89,7 +93,7 @@ export function supersededSourceMap(
     const entries = map.get(row.documentId) ?? [];
     if (!row.currentDecisionId || review.savedDecision(source_ids, source_document_id).length) {
       // Don't expose the blocked successor or silently restore the old rule.
-      entries.push({ ...row, currentDecisionId: null, currentTitle: null, currentDecision: null, changeReason: null });
+      entries.push({ ...row, currentDocumentId: null, currentDecisionId: null, currentTitle: null, currentDecision: null, changeReason: null });
     } else {
       entries.push(row);
     }

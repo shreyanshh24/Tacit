@@ -1,3 +1,4 @@
+import {usingPostgres} from "../lib/databaseMode";
 import Database from "better-sqlite3";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -10,6 +11,7 @@ function parseId(value: string | undefined): number | undefined {
 }
 
 async function main() {
+  if(usingPostgres()) throw Error("This offline audit is SQLite-only. PostgreSQL is active.");
   const [command = "audit", projectArg, documentArg, ...extra] = process.argv.slice(2);
   const filename = path.join(process.cwd(), "data", "tacit.db");
   if (!existsSync(filename)) throw new Error("No Tacit database found at data/tacit.db.");

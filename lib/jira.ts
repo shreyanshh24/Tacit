@@ -34,10 +34,11 @@ export interface JiraIssueOption {
 }
 
 function resolveConn(conn?: ConnInput | null): JiraConnection {
+  const selected=conn??{baseUrl:process.env.JIRA_BASE_URL,email:process.env.JIRA_EMAIL,token:process.env.JIRA_API_TOKEN};
   return {
-    baseUrl: (conn?.baseUrl || process.env.JIRA_BASE_URL || "").replace(/\/$/, ""),
-    email: conn?.email || process.env.JIRA_EMAIL || "",
-    token: conn?.token || process.env.JIRA_API_TOKEN || "",
+    baseUrl:(selected.baseUrl||"").replace(/\/$/,""),
+    email:selected.email||"",
+    token:selected.token||"",
   };
 }
 
@@ -49,7 +50,7 @@ function assertConn(c: JiraConnection) {
   ].filter(Boolean);
   if (missing.length) {
     throw new Error(
-      `Jira is not connected (missing ${missing.join(", ")}). The project owner can connect Jira, or set JIRA_* in .env.local.`
+      `Jira is not connected (missing ${missing.join(", ")}). Ask the project owner to connect Jira in Settings.`
     );
   }
 }

@@ -3,12 +3,14 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { getDb } from "./db";
+import {featureDb} from "@/lib/workspaceDb";
 import { embed, encodeEmbedding } from "./embeddings";
 import { stripTranscript } from "./transcripts";
 import { repositoryForProject } from "./projectRepository";
 import { inProject } from "./githubAccount";
 import { listRepoFiles, getFileContent, validateRepository } from "./github";
+
+import {type Candidate,type SyncedDocument} from "./documentSyncStore";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 
@@ -19,20 +21,6 @@ export interface SyncResult {
   skipped: number;
 }
 
-interface Candidate {
-  source: "drive" | "transcript" | "docs";
-  source_id: string;
-  title: string;
-  content: string;
-  ts: string;
-}
-
-interface SyncedDocument {
-  id: number;
-  source: Candidate["source"];
-  source_id: string;
-  source_deleted_at: string | null;
-}
 
 /** First markdown H1 as a title, else the filename stem. */
 function titleFrom(content: string, fallback: string): string {
@@ -117,15 +105,9 @@ async function repoInventory(repo: string): Promise<{ present: Set<string>; cand
  */
 export async function syncSources(projectId: number): Promise<SyncResult> {
   if (!Number.isSafeInteger(projectId) || projectId <= 0) throw new Error("Invalid project ID.");
-  const db = getDb();
-  const projectExists = db.prepare("SELECT 1 FROM projects WHERE id = ?");
-  if (!projectExists.get(projectId)) throw new Error("Project not found.");
-  // A scan must not retire rows imported by a different sync while it was running.
-  const previous = db.prepare(`SELECT id, source, source_id, source_deleted_at FROM documents
-    WHERE project_id = ? AND source_id IS NOT NULL
-      AND (sync_origin = 'project_sync' OR superseded_at IS NOT NULL)`)
-    .all(projectId) as SyncedDocument[];
-  const repo = repositoryForProject(projectId);
+  const store=featureDb();
+  const previous=await store.snapshot(projectId);
+  const repo = await repositoryForProject(projectId);
   const local = localInventory(projectId);
   const remote = repo ? await inProject(projectId, repo, async () => {
     await validateRepository(repo);
@@ -145,30 +127,6 @@ export async function syncSources(projectId: number): Promise<SyncResult> {
     }
     return "missing";
   }
-
-  const insert = db.prepare(
-    `INSERT INTO documents (source, source_id, author, ts, title, content, embedding, project_id, sync_origin)
-     VALUES (@source, @source_id, @author, @ts, @title, @content, @embedding, @project_id, 'project_sync')`
-  );
-  const activeSource = `d.project_id = @project_id AND d.source = @source AND d.source_id = @source_id
-    AND d.quarantined_at IS NULL AND d.superseded_at IS NULL`;
-  const cited = `EXISTS (SELECT 1 FROM decisions WHERE project_id = d.project_id AND source_document_id = d.id)`;
-  const unchanged = db.prepare(`SELECT d.id FROM documents d WHERE ${activeSource}
-    AND d.sync_origin = 'project_sync' AND d.content = @content AND d.title = @title
-    ORDER BY ${cited} DESC, d.id DESC LIMIT 1`);
-  const replaced = `${activeSource} AND d.id IS NOT @keepId
-    AND (d.source <> 'transcript' OR d.sync_origin = 'project_sync' OR d.content = @content)`;
-  const supersede = db.prepare(`UPDATE documents AS d SET superseded_at = datetime('now')
-    WHERE ${replaced} AND ${cited}`);
-  const remove = db.prepare(`DELETE FROM documents AS d WHERE ${replaced}`);
-  const existingRow = "d.project_id = @project_id AND d.id = @id";
-  const archiveMissing = db.prepare(`UPDATE documents AS d SET
-    superseded_at = COALESCE(d.superseded_at, datetime('now')),
-    source_deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    WHERE ${existingRow} AND d.source_deleted_at IS NULL
-      AND (d.superseded_at IS NOT NULL OR d.quarantined_at IS NOT NULL OR ${cited})`);
-  const removeMissing = db.prepare(`DELETE FROM documents AS d WHERE ${existingRow} AND d.superseded_at IS NULL`);
-  const clearDeletion = db.prepare(`UPDATE documents AS d SET source_deleted_at = NULL WHERE ${existingRow}`);
 
   const res: SyncResult = { docs: 0, drive: 0, transcript: 0, skipped: 0 };
   const seenHashes = new Set<string>();
@@ -192,27 +150,6 @@ export async function syncSources(projectId: number): Promise<SyncResult> {
     res[c.source]++;
   }
 
-  db.transaction(() => {
-    if (!projectExists.get(projectId)) throw new Error("Project not found.");
-    for (const doc of previous) {
-      const state = presence(doc);
-      const row = { project_id: projectId, id: doc.id };
-      if (state === "missing" && !doc.source_deleted_at) {
-        archiveMissing.run(row);
-        removeMissing.run(row);
-      } else if (state === "present" && doc.source_deleted_at) {
-        clearDeletion.run(row);
-      }
-    }
-    for (const doc of prepared) {
-      const row = { ...doc, author: null, project_id: projectId };
-      const keep = unchanged.get(row) as { id: number } | undefined;
-      const replacement = { ...row, keepId: keep?.id ?? null };
-      // Superseded rows no longer match the active-source predicate used by remove.
-      supersede.run(replacement);
-      remove.run(replacement);
-      if (!keep) insert.run(row);
-    }
-  }).immediate();
+  await store.publish(projectId,previous,prepared,presence);
   return res;
 }

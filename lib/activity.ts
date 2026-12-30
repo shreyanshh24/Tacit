@@ -1,4 +1,4 @@
-import { getDb } from "./db";
+import {featureDb} from "@/lib/workspaceDb";
 import { getSession } from "./session";
 
 export interface LogActivityOpts {
@@ -25,22 +25,7 @@ export async function logActivity(opts: LogActivityOpts): Promise<number | null>
     return null;
   }
   try {
-    const db = getDb();
-    const res = db
-      .prepare(
-        `INSERT INTO activities (team_id, project_id, member_id, type, title, detail, ref)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        session.teamId,
-        session.projectId,
-        session.memberId,
-        opts.type,
-        opts.title ?? null,
-        opts.detail ?? null,
-        opts.ref ?? null
-      );
-    return Number(res.lastInsertRowid);
+    return await featureDb().log(session,opts);
   } catch (e) {
     console.error("logActivity failed:", e);
     return null;

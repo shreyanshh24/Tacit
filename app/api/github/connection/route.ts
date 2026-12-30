@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
-import { getDb } from "@/lib/db";
+import {operationsDb} from "@/lib/workspaceDb";
 import {
   getSession,
   hashToken,
@@ -32,7 +32,7 @@ async function owner() {
     !memberId ||
     !projectId ||
     !teamId ||
-    projectBinding(projectId)?.member_id !== memberId
+    (await projectBinding(projectId))?.member_id !== memberId
   )
     return;
   return { memberId, projectId };
@@ -46,12 +46,12 @@ export async function GET() {
   const data = {
     projectId,
     configured: !!githubConfig(),
-    repo: projectBinding(projectId)?.repo,
+    repo: (await projectBinding(projectId))?.repo,
     installUrl:
       slug && /^[a-z0-9-]+$/i.test(slug)
         ? "https://github.com/apps/" + slug + "/installations/new"
         : undefined,
-    login: account(memberId)?.login,
+    login: (await account(memberId))?.login,
   };
   if (!data.configured || !data.login) return json(data);
   try {
@@ -83,16 +83,9 @@ async function change(req: Request, action: "connect" | "save" | "disconnect") {
   const body = await req.json().catch(() => null);
   if (!user || body?.projectId !== user.projectId) return denied();
   const { memberId, projectId } = user;
-  const db = getDb();
+  const db=operationsDb();
   if (action === "disconnect") {
-    db.transaction(() => {
-      for (const table of [
-        "github_attempts",
-        "github_projects",
-        "github_accounts",
-      ])
-        db.prepare("DELETE FROM " + table + " WHERE member_id=?").run(memberId);
-    })();
+    await db.disconnect(memberId);
     return json({ ok: true });
   }
   if (!config) return json({ error: "GitHub App setup required." }, 503);
@@ -102,16 +95,7 @@ async function change(req: Request, action: "connect" | "save" | "disconnect") {
       verifier = newToken();
     const session = store.get(SESSION_COOKIE)?.value;
     if (!session) return denied();
-    db.prepare(
-      "DELETE FROM github_attempts WHERE expires_at<=? OR member_id=?",
-    ).run(Date.now(), memberId);
-    db.prepare("INSERT INTO github_attempts VALUES(?,?,?,?,?)").run(
-      hashToken(state),
-      hashToken(session),
-      memberId,
-      projectId,
-      Date.now() + 600000,
-    );
+    await db.attempt(projectId,memberId,hashToken(state),hashToken(session),Date.now());
     store.set("tacit_github_pkce", verifier, { ...cookieOptions, maxAge: 600 });
     const params = new URLSearchParams({
       state,
@@ -124,7 +108,7 @@ async function change(req: Request, action: "connect" | "save" | "disconnect") {
   }
   try {
     const id = body.repositoryId;
-    const identity = account(memberId)?.github_id;
+    const identity = (await account(memberId))?.github_id;
     if (!identity || !Number.isSafeInteger(id)) return denied();
     const token = await tokenFor(memberId);
     const repo = (await repositories(token)).find((r) => r.id === id)?.name;
@@ -139,14 +123,11 @@ async function change(req: Request, action: "connect" | "save" | "disconnect") {
     )
       return denied();
     if (
-      account(memberId)?.github_id !== identity ||
-      projectBinding(projectId)?.member_id !== memberId
+      (await account(memberId))?.github_id !== identity ||
+      (await projectBinding(projectId))?.member_id !== memberId
     )
       return denied();
-    db.prepare(
-      `INSERT INTO github_projects(project_id,member_id,repository_id,repo) VALUES(?,?,?,?)
-      ON CONFLICT(project_id) DO UPDATE SET member_id=excluded.member_id,repository_id=excluded.repository_id,repo=excluded.repo`,
-    ).run(projectId, memberId, id, repo);
+    if(!await db.bind(projectId,memberId,identity,id,repo)) return denied();
     return json({ repo });
   } catch {
     return denied();

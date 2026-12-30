@@ -1,6 +1,6 @@
 import { getSession } from "@/lib/session";
 import { NextResponse } from "next/server";
-import { generateJSON, friendlyGeminiError } from "@/lib/gemini";
+import { generateJSON, friendlyError } from "@/lib/llm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +50,6 @@ ${content.slice(0, 6000)}`;
     });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }

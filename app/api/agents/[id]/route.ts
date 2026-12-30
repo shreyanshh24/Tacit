@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb, AgentRunRow } from "@/lib/db";
+import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
 import { unscheduleAgent } from "@/lib/agents/scheduler";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
 
@@ -14,13 +14,8 @@ export async function GET(
   const { id } = await params;
   const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const db = getDb();
-
-  const runs = db
-    .prepare(
-      "SELECT id, status, trigger, started_at, finished_at, result, jira_ref, pr_ref FROM agent_runs WHERE agent_id = ? ORDER BY id DESC LIMIT 20"
-    )
-    .all(agent.id) as AgentRunRow[];
+  const runs=await operationReads().runs(agent.project_id!,agent.id).catch(databaseError);
+  if(runs instanceof Response) return runs;
 
   return NextResponse.json({
     agent: {
@@ -52,11 +47,8 @@ export async function DELETE(
   const { id } = await params;
   const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const db = getDb();
-  db.transaction(() => {
-    db.prepare("DELETE FROM agent_runs WHERE agent_id = ?").run(agent.id);
-    db.prepare("DELETE FROM agents WHERE id = ?").run(agent.id);
-  })();
+  if(!await operationsDb().remove(agent.project_id!,agent.id))
+    return NextResponse.json({error:"Cannot delete an agent with a running job or saved review evidence."},{status:409});
   unscheduleAgent(agent.id);
   return NextResponse.json({ ok: true });
 }
