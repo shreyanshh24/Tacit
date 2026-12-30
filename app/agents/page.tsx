@@ -1,8 +1,10 @@
 "use client";
 
 import RecordBoundary from "@/components/RecordBoundary";
+import JobQueue,{type QueueRun} from "@/components/JobQueue";
+import {cardRun} from "@/lib/agentDisplay";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AgentType,
@@ -40,6 +42,8 @@ export default function AgentsPage() {
   const [showNew, setShowNew] = useState(false);
 
   const [revision, setRevision] = useState(0);
+  const [snapshot,setSnapshot]=useState<QueueRun[]>([]);
+  const refresh=useCallback(()=>setRevision(n=>n+1),[]);
   const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -77,6 +81,7 @@ export default function AgentsPage() {
         </button>
       </div>
 
+      <JobQueue onChange={refresh} onSnapshot={setSnapshot}/>
       {showNew && (
         <NewAgentForm
           onCreated={(newId) => {
@@ -98,7 +103,7 @@ export default function AgentsPage() {
           agents.map((a) => (
             <RecordBoundary key={a.id} label="agent">
               <AgentCard
-                agent={a}
+                agent={{...a,last_run:cardRun(a.last_run,snapshot.filter(r=>r.agent_id===a.id))}}
                 onOpen={() => router.push(`/agents/${a.id}`)}
                 onRun={() =>
                   router.push(

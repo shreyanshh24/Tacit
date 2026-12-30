@@ -4,6 +4,7 @@
 // Jira / the PR.
 
 import { runAgentProvider } from "./provider";
+import {preflight} from "./preflight";
 import {usingPostgres} from "../databaseMode";
 import {primaryPool,pinned} from "../postgresPrimary";
 import {agentQueue,type Job} from "./queue";
@@ -300,12 +301,14 @@ async function doRun(
   agent: AgentRow,
   config: Record<string, unknown>,
   runId: number,
-  expectedRepo?:string|null
+  expectedRepo?:string|null,
+  checkpoint:()=>Promise<void>=async()=>{}
 ): Promise<void> {
   const db = operationsDb();
   const log = makeLogger(agent.project_id,runId);
   try {
-    const outcome = await execute(agent, config, log, runId,expectedRepo);
+    await checkpoint();
+    const outcome = await execute(agent, config, log, runId,expectedRepo,checkpoint);
     if(outcome.candidate) log.line("Test evidence awaiting approval in Decisions.");
     log.phase("Done");
     await log.flush();
@@ -323,7 +326,7 @@ async function doRun(
  */
 export async function runAgent(
   agentId: number,
-  trigger: "manual" | "schedule" = "manual",
+  trigger: "manual" | "schedule" | "scan" = "manual",
   extra?: Record<string, unknown>
 ): Promise<number> {
   const { agent, config } = await loadAgentAndConfig(agentId, extra);
@@ -339,7 +342,7 @@ export async function runAgent(
  */
 export async function startAgentRun(
   agentId: number,
-  trigger: "manual" | "schedule" = "manual",
+  trigger: "manual" | "schedule" | "watcher" = "manual",
   extra?: Record<string, unknown>
 ): Promise<number> {
   const { agent, config } = await loadAgentAndConfig(agentId, extra);
@@ -356,7 +359,7 @@ function jobs(){
   return agentQueue(pool,pinned(pool));
 }
 
-async function work(job:Job){
+export async function executeQueuedJob(job:Job){
   const queue=jobs();
   const store=operationsDb();
   const agent=await store.agent(job.project,job.agent);
@@ -368,30 +371,10 @@ async function work(job:Job){
   },20000);
   try{
     if(!agent) throw Error("Queued agent unavailable");
-    await doRun(agent,JSON.parse(job.input),job.run,job.repo);
+    await doRun(agent,JSON.parse(job.input),job.run,job.repo,()=>queue.checkpoint(job));
   }catch{
     await store.finish(job.project,job.run,"failed",JSON.stringify({error:"Worker interrupted. Check external actions before running again."}),null,null);
   }finally{clearInterval(beat);}
-}
-
-const worker=globalThis as typeof globalThis & {__tacitJobWorker?:boolean};
-export function initAgentWorker(){
-  if(!usingPostgres() || worker.__tacitJobWorker) return;
-  worker.__tacitJobWorker=true;
-  // One execution slot per server process. Additional processes compete in SQL.
-  async function tick(){
-    let delay=1000;
-    try{
-      const queue=jobs();
-      await queue.recover();
-      const job=await queue.claim();
-      if(job){await work(job);delay=0;}
-    }catch{
-      console.error("[tacit] agent queue unavailable, retrying in five seconds");
-      delay=5000;
-    }finally{setTimeout(tick,delay).unref();}
-  }
-  void tick();
 }
 
 async function loadDecisionContext(agent: AgentRow, keys: string[], log: RunLogger) {
@@ -409,12 +392,23 @@ async function execute(
   config: any,
   log: RunLogger,
   runId: number,
-  expectedRepo?:string|null
+  expectedRepo:string|null|undefined,
+  checkpoint:()=>Promise<void>
 ): Promise<RunOutcome> {
   const repo = await repositoryForProject(agent.project_id);
   if (!repo || !agent.project_id) throw new Error("No GitHub repository assigned. Check project Settings.");
   if(expectedRepo!==undefined && repo!==expectedRepo) throw Error("Project repository changed while queued. Start a new run.");
-  return inProject(agent.project_id, repo, () => executeInRepository(agent, config, log, runId, repo));
+  if(expectedRepo!==undefined){
+    const provider=agent.type==="pr_security"?"claude":process.env.AGENT_PROVIDER??"claude";
+    if(agent.type==="pr_quality"&&provider==="claude"){
+      if(!process.env.GOOGLE_API_KEY?.trim()) throw Error("Missing GOOGLE_API_KEY for Gemini");
+    }else{
+      log.phase("Checking "+provider+" account");
+      await preflight(provider);
+    }
+  }
+  await checkpoint();
+  return inProject(agent.project_id, repo, () => executeInRepository(agent, config, log, runId, repo,checkpoint));
 }
 
 async function executeInRepository(
@@ -422,7 +416,8 @@ async function executeInRepository(
   config: Parameters<typeof execute>[1],
   log: RunLogger,
   runId: number,
-  repo: string
+  repo: string,
+  checkpoint:()=>Promise<void>
 ): Promise<RunOutcome> {
   const store=operationsDb();
   await store.progress(agent.project_id,runId,"github_repo",repo);
@@ -430,6 +425,7 @@ async function executeInRepository(
   const jira={baseUrl:project?.jira_base_url,email:project?.jira_email,token:project?.jira_token};
   const history=async(keys:string[])=>agent.project_id==null||!keys.length?"":formatOutcomeContext(await store.approved(agent.project_id,keys));
   await validateRepository(repo);
+  await checkpoint();
   log.line(`GitHub repository: ${repo}`);
   switch (agent.type) {
     case "scrum": {
@@ -488,6 +484,7 @@ async function executeInRepository(
           tickets,
           savedDecisions,
         });
+        await checkpoint();
         const result = await runAgentProvider(prompt, workdir, log);
         const parsed = extractJson(result);
         const updates: { ticketKey?: string; comment?: string }[] = Array.isArray(
@@ -507,6 +504,7 @@ async function executeInRepository(
             continue;
           }
           updatedKeys.add(key);
+          await checkpoint();
           log.phase(`Posting update to ${key}`);
           const summary = String(
             (u as { summary?: string })?.summary || "Update posted"
@@ -525,6 +523,7 @@ async function executeInRepository(
           if (!updatedKeys.has(k))
             steps.set({ id: k, label: k, status: "skipped", detail: "No update needed", tone: "gray" });
 
+        await checkpoint();
         const proposed = agent.project_id == null ? [] : await store.queue( agent.project_id, runId, t, keys, parsed?.decisions
         );
         for (const title of proposed) {
@@ -573,6 +572,7 @@ async function executeInRepository(
         const prompt = await history(keys) +
           testerPrompt({ ticketKey, ticketText, branch, savedDecisions });
         const commit = await headSha(workdir);
+        await checkpoint();
         const result = await runAgentProvider(prompt, workdir, log, tracker);
         const verified = commit !== null && commit === await headSha(workdir);
         if (!verified) log.line("Commit changed or unavailable. Skipping Jira verdict and evidence approval.");
@@ -583,6 +583,7 @@ async function executeInRepository(
         let jira_ref: string | null = null;
         if (comment && verified) {
           log.phase(`Posting verdict to ${ticketKey}`);
+          await checkpoint();
           await jiraComment(ticketKey, comment,jira);
           jira_ref = ticketKey;
         }
@@ -601,7 +602,7 @@ async function executeInRepository(
     }
 
     case "pr_quality":
-      return reviewQuality(repo, config, message => log.phase(message));
+      return reviewQuality(repo, config, message => log.phase(message),checkpoint);
     case "pr_security": {
       const baseBranch = String(
         config.baseBranch || config.branch || "main"

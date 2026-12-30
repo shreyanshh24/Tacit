@@ -137,7 +137,8 @@ export default function AgentDetailPage() {
       } else {
         const list: RunSummary[] = d.runs || [];
         const running = list.find((r) => r.status === "running") ?? list.find(r=>r.status==="queued");
-        setActiveRunId((running ?? list[0])?.id ?? null);
+        const selected=Number(search.get("runId"));
+        setActiveRunId(Number.isSafeInteger(selected)&&selected>0?selected:(running ?? list[0])?.id ?? null);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,7 +160,7 @@ export default function AgentDetailPage() {
       }
       setFailedRun(null);
       setRun(d.run);
-      if (d.run.status !== "running" && d.run.status !== "queued") {
+      if (!["running","queued","cancelling"].includes(d.run.status)) {
         await loadAgent();
         return;
       }
@@ -175,7 +176,7 @@ export default function AgentDetailPage() {
   // Idle detection: pick up a watcher-triggered run while sitting on the page.
   useEffect(() => {
     const iv = setInterval(async () => {
-      if (run?.status === "running" || run?.status==="queued") return;
+      if (search.has("runId") || ["running","queued","cancelling"].includes(run?.status??"")) return;
       const d = await fetch(`/api/agents/${id}`)
         .then((r) => r.json())
         .catch(() => null);
@@ -185,7 +186,7 @@ export default function AgentDetailPage() {
       if (running && running.id !== activeRunId) setActiveRunId(running.id);
     }, 3000);
     return () => clearInterval(iv);
-  }, [id, run?.status, activeRunId]);
+  }, [id, run?.status, activeRunId,search]);
 
   if (!agent && loadFailed) {
     return <p role="alert" className="p-6">Could not load agent. Return to Agents and reopen it to try again.</p>;
@@ -198,7 +199,7 @@ export default function AgentDetailPage() {
     );
   }
 
-  const isRunning = run?.status === "running" || run?.status==="queued" || starting;
+  const isRunning = ["running","queued","cancelling"].includes(run?.status??"") || starting;
   const configStr = Object.entries(agent.config)
     .map(([k, v]) => `${k}: ${v}`)
     .join(" · ");

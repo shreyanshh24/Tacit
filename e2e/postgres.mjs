@@ -1,5 +1,5 @@
 import {execFileSync,spawn} from "node:child_process";
-import {randomBytes} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {setTimeout as wait} from "node:timers/promises";
 import {Client} from "pg";
@@ -41,6 +41,7 @@ export async function startPostgres(token,initialize,{vector=false}={}){
       await admin.query(readFileSync("scripts/postgres-core.sql","utf8").replaceAll("tacit_core","tacit_full"));
       await admin.query(readFileSync("scripts/postgres-full.sql","utf8"));
       await admin.query(readFileSync("scripts/postgres-queue.sql","utf8"));
+      await admin.query(readFileSync("scripts/postgres-queue-controls.sql","utf8"));
       if(vector){
         await admin.query("SET LOCAL search_path TO tacit_full,public,pg_catalog");
         await admin.query(readFileSync("scripts/postgres-vector.sql","utf8"));
@@ -62,6 +63,19 @@ export async function startPostgres(token,initialize,{vector=false}={}){
     if(vector) await admin.query("GRANT CREATE ON SCHEMA tacit_full TO tacit_app");
     console.log("Standalone PostgreSQL ready. Disposable database, application role tacit_app.");
     return {stop,config:{TACIT_DB_MODE:"postgres-rehearsal",TACIT_REHEARSAL_PORT:String(port),TACIT_REHEARSAL_PASSWORD:app},
+      async siblingSession(){
+        const raw=secret();
+        await admin.query("INSERT INTO tacit_full.auth_sessions VALUES($1,1,2,$2)",
+          [createHash("sha256").update(raw).digest("hex"),Date.now()+3600000]);
+        return raw;
+      },
+      async pauseRepositoryLookup(work){
+        await admin.query("BEGIN");
+        try{
+          await admin.query("LOCK TABLE tacit_full.github_projects IN ACCESS EXCLUSIVE MODE");
+          await work(admin);
+        }finally{await admin.query("ROLLBACK");}
+      },
       async compare(work){
         await admin.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
         try{return await work(admin);}finally{await admin.query("ROLLBACK");}
@@ -114,6 +128,9 @@ export async function startPostgres(token,initialize,{vector=false}={}){
         if(rows.length!==1 || Number(rows[0].id)<=2) throw Error("Browser write missing from PostgreSQL");
         const runs=await admin.query("SELECT id FROM tacit_full.agent_runs WHERE agent_id=1 AND status='failed' AND finished_at IS NOT NULL AND log LIKE '%No GitHub repository assigned%'");
         if(runs.rows.length!==1) throw Error("Expected one guarded agent failure with saved logs");
+        const probe=await admin.query("SELECT status FROM tacit_full.agent_runs WHERE agent_id=2");
+        if(probe.rowCount!==3||probe.rows.filter(r=>r.status==="failed").length!==2||
+          !probe.rows.some(r=>r.status==="cancelled")) throw Error("Missing queue control probes");
         console.log("Confirmed browser-created project and agent failure log in PostgreSQL after server shutdown.");
       }};
   }catch(error){await stop();throw error;}

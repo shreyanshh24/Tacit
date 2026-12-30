@@ -15,8 +15,9 @@ async function migrate(){
     await db.query("BEGIN");
     await db.query("SET LOCAL lock_timeout='3s'");
     await db.query("SELECT pg_advisory_xact_lock(34001)");
-    if((await db.query("SELECT to_regclass('tacit_full.agent_jobs') AS jobs")).rows[0].jobs){
-      console.log("Queue table already exists. No changes made.");
+    const {rows:[schema]}=await db.query("SELECT to_regclass('tacit_full.agent_jobs') AS jobs,to_regclass('tacit_full.agent_retries') AS retries,to_regclass('tacit_full.agent_workers') AS workers");
+    if(schema.jobs&&schema.retries&&schema.workers){
+      console.log("Queue tables already exist. No changes made.");
       return;
     }
     const cli=process.platform==="win32"?["wsl.exe","-d","Ubuntu","-u","root","--","docker"]:["docker"];
@@ -37,11 +38,14 @@ async function migrate(){
       throw Error("Invalid archive");
     writeFileSync(file+".sha256",createHash("sha256").update(saved).digest("hex")+"\n",{flag:"wx"});
     console.log("Pre-queue archive saved and catalog checked",file);
-    await db.query(readFileSync("scripts/postgres-queue.sql","utf8"));
-    await db.query("GRANT SELECT,INSERT,UPDATE,DELETE ON tacit_full.agent_jobs TO tacit_app");
+    if(!schema.jobs) await db.query(readFileSync("scripts/postgres-queue.sql","utf8"));
+    await db.query(readFileSync("scripts/postgres-queue-controls.sql","utf8"));
+    await db.query("GRANT SELECT,INSERT,UPDATE,DELETE ON tacit_full.agent_jobs,tacit_full.agent_workers,tacit_full.agent_retries TO tacit_app");
     const after=await manifest(db);
-    if(after.agent_jobs.length) throw Error("Unexpected jobs");
-    delete after.agent_jobs;
+    for(const name of ["agent_workers","agent_retries",...(!schema.jobs?["agent_jobs"]:[])]){
+      if(after[name].length) throw Error("Unexpected queue records");
+      delete after[name];
+    }
     verifyManifest(before,after);
     await db.query("SET LOCAL ROLE tacit_app");
     await db.query("SELECT run_id FROM tacit_full.agent_jobs LIMIT 1");

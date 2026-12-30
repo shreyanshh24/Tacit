@@ -205,8 +205,10 @@ This removes your acknowledgment and sends a still-flagged item back to
   transcripts") processes each new transcript in its own run: posts a progress
   update to every ticket mentioned and logs any decisions to the project.
 
-The in-process scheduler + PR watcher start on server boot (`instrumentation.ts`),
-so **restart `npm run dev` after adding scheduled/watching agents**.
+For PostgreSQL, leave `npm run worker` running in a second terminal. The web server
+submits jobs and the worker executes them, even while the website restarts.
+The cron scheduler and PR watcher still submit work from the web server.
+SQLite runs agents directly. See [agent queue operations](docs/agent-queue.md).
 
 ## Tech
 

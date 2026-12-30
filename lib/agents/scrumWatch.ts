@@ -39,7 +39,7 @@ async function processedFiles(agentId: number) {
  * file. Returns immediately with the queued filenames; runs execute in the
  * background, one at a time.
  */
-export async function scanScrumFolder(agentId:number) {
+export async function scanScrumFolder(agentId:number,trigger:"schedule"|"scan"="scan") {
   const agent=await operationsDb().workerAgent(agentId);
   if (!agent || agent.type !== "scrum") return { queued: 0, files: [] };
 
@@ -52,14 +52,14 @@ export async function scanScrumFolder(agentId:number) {
 
   if(usingPostgres()){
     // Acknowledge only after all submissions are durable. The queue enforces order.
-    for(const name of fresh) await runAgent(agentId,"schedule",{transcriptName:name});
+    for(const name of fresh) await runAgent(agentId,trigger,{transcriptName:name});
     return {queued:fresh.length,files:fresh};
   }
   // SQLite still executes each transcript inline.
   (async () => {
     for (const name of fresh) {
       try {
-        await runAgent(agentId, "schedule", { transcriptName: name });
+        await runAgent(agentId, trigger, { transcriptName: name });
       } catch (e) {
         console.error(`[tacit] scrum run for ${name} failed`, e);
       }

@@ -74,7 +74,7 @@ export async function pollProjectPRs(start:(...args:Parameters<typeof startAgent
       console.log(
         `[tacit] PR #${pr.number} targets "${base}" — triggering pr_security agent ${a.id}`
       );
-      await start(a.id, "schedule", { prNumber: pr.number });
+      await start(a.id, "watcher", { prNumber: pr.number });
       state.seen.add(dedup);
     }
   }

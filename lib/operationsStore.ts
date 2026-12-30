@@ -38,7 +38,7 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
     watchers:()=>exec(rows<AgentRow>(sql("SELECT * FROM @.agents WHERE type='pr_security' AND enabled=1 ORDER BY id"))),
     inputs:(agent:number)=>exec(rows<{input:string|null}>(sql("SELECT input FROM @.agent_runs WHERE agent_id=?",id(agent)))),
     reviewed:(agent:number,repo:string,pr:string)=>exec(changed(sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND github_repo=? AND pr_ref=? LIMIT 1",id(agent),repo,pr))),
-    running:(agent:number)=>exec(changed(sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND status IN ('queued','running') LIMIT 1",id(agent)))),
+    running:(agent:number)=>exec(changed(sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND status IN ('queued','running','cancelling') LIMIT 1",id(agent)))),
     runs:(p:number,agent:number)=>exec(rows<Run>(sql(`SELECT r.* FROM @.agent_runs r JOIN @.agents a ON a.id=r.agent_id
       WHERE a.project_id=? AND a.id=? ORDER BY r.id DESC LIMIT 20`,id(p),id(agent)))),
     run:(p:number,agent:number,key:number)=>exec(one<Run>(sql(`SELECT r.* FROM @.agent_runs r JOIN @.agents a ON a.id=r.agent_id
@@ -55,7 +55,7 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
       return exec((function*():Steps<boolean>{
         const [owned]=yield sql("SELECT id FROM @.agents WHERE project_id=? AND id=?"+(pg?" FOR UPDATE":""),id(p),id(agent));
         if(!owned) return false;
-        const protectedRuns=yield sql(`SELECT 1 FROM @.agent_runs r WHERE agent_id=? AND (status IN ('queued','running')
+        const protectedRuns=yield sql(`SELECT 1 FROM @.agent_runs r WHERE agent_id=? AND (status IN ('queued','running','cancelling')
           OR EXISTS(SELECT 1 FROM @.test_outcomes WHERE run_id=r.id)
           OR EXISTS(SELECT 1 FROM @.scrum_evidence WHERE run_id=r.id)) LIMIT 1`,agent);
         if(protectedRuns.length) return false;
@@ -68,9 +68,9 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
       return exec((function*():Steps<number|undefined>{
         // PostgreSQL needs a row lock before checking for an overlapping job.
         // SQLite already holds the immediate write transaction.
-        if(trigger==="schedule"){
+        if(trigger!=="manual"){
           if(pg && !(yield sql("SELECT id FROM @.agents WHERE id=? AND "+scope(p)+" FOR UPDATE",id(agent),...params(p))).length) return;
-          const active=yield sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND trigger='schedule' AND status='running' AND input=? LIMIT 1",agent,input);
+          const active=yield sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND trigger IN ('schedule','scan','watcher') AND status='running' AND input=? LIMIT 1",agent,input);
           if(active.length) return;
         }
         const [r]=yield sql(`INSERT INTO @.agent_runs(agent_id,status,trigger,input,started_at,log)
@@ -87,7 +87,12 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
         const [saved]=yield sql(`UPDATE @.agent_runs SET status=?,finished_at=?,result=?,jira_ref=?,pr_ref=?
           WHERE id=? AND status='running' AND agent_id IN (SELECT id FROM @.agents WHERE ${scope(p)}) RETURNING id`,
           status,timestamp(),result,jira,pr,id(run),...params(p));
-        if(!saved) return false;
+        if(!saved){
+          if(pg) yield sql(`UPDATE @.agent_runs SET status='cancelled',finished_at=?,jira_ref=?,pr_ref=?
+            WHERE id=? AND status='cancelling' AND agent_id IN (SELECT id FROM @.agents WHERE ${scope(p)})`,
+            timestamp(),jira,pr,id(run),...params(p));
+          return false;
+        }
         if(candidate && p!==null && status==="done") yield* addOutcome(p,run,candidate);
         return true;
       })(),true);

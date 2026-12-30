@@ -43,7 +43,7 @@ export function scheduleAgent(a: AgentRow): void {
     // Scrum agents scan their folder (one run per new transcript); others just run.
     if (a.type === "scrum") {
       try {
-        await scanScrumFolder(a.id);
+        await scanScrumFolder(a.id,"schedule");
       } catch (e) {
         console.error(`[tacit] scrum scan for agent ${a.id} failed`, e);
       }

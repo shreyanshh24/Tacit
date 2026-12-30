@@ -156,4 +156,32 @@ test("agent without a repository persists its failure and cannot run a sibling a
     const result=await request.get("/api/agents/1/runs/"+runId);
     return (await result.json()).run;
   }).toMatchObject({status:"failed",log:expect.stringContaining("No GitHub repository assigned"),finished_at:expect.any(String)});
+  const monitor=await (await request.get("/api/agents/queue")).json();
+  if(monitor.enabled){
+    await page.goto("/agents");
+    const panel=page.getByRole("region",{name:"Job queue"});
+    await expect(panel).toContainText("Execution service available");
+    await expect(panel).toContainText("This project");
+    await expect(panel).toContainText("No GitHub repository assigned");
+    await expect(panel).toContainText("Manual");
+    await expect(panel).not.toContainText("Hidden fixture");
+    await panel.getByRole("button",{name:"Retry",exact:true}).click();
+    await expect(panel.getByText(/external actions/i)).toBeVisible();
+    await panel.getByRole("button",{name:"Keep original"}).click();
+  }
+});
+
+test("an open agent card follows queue status without a reload",async({page})=>{
+  let status="queued";
+  await page.route("**/api/agents/queue",route=>route.fulfill({json:{
+    enabled:true,online:1,draining:0,stale:0,queued:status==="queued"?1:0,running:0,
+    runs:[{id:9999,agent_id:1,name:"Quality fixture",status,origin:"Automatic · PR watcher"}]
+  }}));
+  await page.goto("/agents");
+  const panel=page.getByRole("region",{name:"Job queue"});
+  await expect(panel).toContainText("Automatic · PR watcher");
+  await expect(page.getByRole("button",{name:"queued",exact:true})).toBeVisible();
+  status="done";
+  await expect(page.getByRole("button",{name:"done",exact:true})).toBeVisible({timeout:8500});
+  await expect(panel).toContainText("done");
 });

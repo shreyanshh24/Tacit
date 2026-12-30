@@ -5,6 +5,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
+import assert from "node:assert/strict";
+import {setTimeout as delay} from "node:timers/promises";
 
 // Build a clean copy so neither next build nor the scheduler touches local data.
 const token = randomBytes(32).toString("hex");
@@ -43,7 +45,7 @@ if (live) {
 }
 const dir = mkdtempSync(join(tmpdir(), "tacit-browser-"));
 const options = {cwd:dir, env, stdio:"inherit"};
-let server;
+let server,worker;
 async function stop() {
   if (server && server.exitCode === null && server.signalCode === null) {
     const closed = once(server,"exit");
@@ -52,7 +54,7 @@ async function stop() {
   }
   server = undefined;
 }
-async function runMode(workers) {
+async function startServer(workers) {
   const socket = createServer();
   socket.listen(0,"127.0.0.1");
   await once(socket,"listening");
@@ -65,6 +67,58 @@ async function runMode(workers) {
     if (await fetch(url).then(r=>r.ok).catch(()=>false)) break;
     await new Promise(done=>setTimeout(done,200));
   }
+  return url;
+}
+async function restartProbe(url){
+  const headers={cookie:"tacit_session="+await instance.siblingSession()};
+  const action=(base,runId,action,auth=headers,confirmed=false)=>fetch(base+"/api/agents/queue",{
+    method:"POST",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify({runId,action,confirmed})});
+  const sibling={cookie:"tacit_session="+token};
+  const pending=await (await fetch(url+"/api/agents/2/run",{method:"POST",headers})).json();
+  assert.equal((await action(url,pending.runId,"cancel",sibling)).status,409);
+  assert.equal((await action(url,pending.runId,"cancel")).status,200);
+  const offline=await (await fetch(url+"/api/agents/queue",{headers})).json();
+  assert.equal(offline.online,0);
+  assert.equal(offline.runs[0].status,"cancelled");
+  const post=await fetch(url+"/api/agents/2/run",{method:"POST",headers});
+  assert.equal(post.status,200);
+  const {runId}=await post.json();
+  const status=async db=>(await db.query("SELECT status FROM tacit_full.agent_runs WHERE id=$1",[runId])).rows[0].status;
+  await delay(2200);
+  await instance.compare(async db=>assert.equal(await status(db),"queued","web server consumed a queued job"));
+  cpSync("scripts/agent-worker.ts",join(dir,"scripts/agent-worker.ts"));
+  cpSync("scripts/primary-service.mjs",join(dir,"scripts/primary-service.mjs"));
+  await instance.pauseRepositoryLookup(async db=>{
+    worker=spawn(process.execPath,["--import","tsx","scripts/primary-service.mjs","worker"],{...options,env:{...env,...instance.config}});
+    for(let i=0;i<100 && worker.exitCode===null && await status(db)==="queued";i++) await delay(100);
+    assert.equal(await status(db),"running");
+    await stop();
+    assert.equal(worker.exitCode,null);
+    assert.equal(await status(db),"running");
+  });
+  for(let i=0;i<80 && await instance.compare(status)==="running";i++) await delay(100);
+  assert.equal(await instance.compare(status),"failed");
+  const restarted=await startServer("0");
+  const response=await fetch(restarted+"/api/agents/2/runs/"+runId,{headers});
+  const {run}=await response.json();
+  assert.equal(run.id,runId);
+  assert.match(run.log,/No GitHub repository assigned/);
+  assert.equal((await action(restarted,runId,"retry")).status,400);
+  assert.equal((await action(restarted,runId,"retry",sibling,true)).status,409);
+  const again=await action(restarted,runId,"retry",headers,true);
+  assert.equal(again.status,200);
+  const retried=(await again.json()).runId;
+  assert.notEqual(retried,runId);
+  const online=await (await fetch(restarted+"/api/agents/queue",{headers})).json();
+  assert.equal(online.online,1);
+  assert.equal(Number(online.runs.find(r=>r.id===retried).parent_id),runId);
+  assert.equal(worker.exitCode,null);
+  console.log("Worker finished a guarded run while Next.js was offline. Restart loaded the same run.");
+  return restarted;
+}
+async function runMode(workers) {
+  let url=await startServer(workers);
+  if(postgres&&!vectorChat) url=await restartProbe(url);
   if (env.EVAL_USAGE) env.EVAL_DB = join(dir,"data","tacit.db");
   const tests = spawn(process.execPath,[resolve("node_modules/@playwright/test/cli.js"),"test",
     "--config=e2e/playwright.config.ts",...(live ? ["liveChat.spec.ts"] : postgres ? ["stability.spec.ts"] : process.argv.slice(2))],{
@@ -103,6 +157,13 @@ try {
     if(!process.exitCode && !vectorChat) await instance.verify();
   }
 } finally {
-  try{await stop();}finally{await instance?.stop();}
+  try{
+    await stop();
+    if(worker && worker.exitCode===null && worker.signalCode===null){
+      const closed=once(worker,"exit");
+      worker.kill();
+      await closed;
+    }
+  }finally{await instance?.stop();}
   rmSync(dir,{recursive:true,force:true,maxRetries:5});
 }

@@ -37,7 +37,8 @@ async function askAntigravity(task: string, data: object) {
   }
 }
 
-export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number}, phase: (message:string)=>void) {
+export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number}, phase: (message:string)=>void,
+  checkpoint:()=>Promise<void>=async()=>{}) {
   const number = config.prNumber;
   if (config.repo !== repo || !number || !Number.isSafeInteger(number) || number < 1)
     throw new Error("Select a pull request from the current repository.");
@@ -63,6 +64,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     if (latest.head !== start.head || latest.base !== start.base)
       throw new Error("Pull request changed during review. Run again.");
   };
+  await checkpoint();
   if (trusted) phase("Checking out trusted revision "+start.head);
   const cwd = trusted ? await prepareQualityWorkdir(number,repo,start.head) : undefined;
   try {
@@ -79,10 +81,12 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
       if (files.length) {
         await checkRevision();
         phase("Running local tests: "+files.join(", "));
+        await checkpoint();
         tests = await runQualityTests(cwd,files);
         phase(`${tests.passed} passed, ${tests.failed} failed`);
       }
     }
+    await checkpoint();
     phase("Reviewing the diff with "+provider);
     const review = local ? await askAntigravity(instructions +
       "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass.",
@@ -109,6 +113,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     ].join("\n\n");
     await checkRevision();
     phase(`Posting the quality review to PR #${number}`);
+    await checkpoint();
     await prComment(number,comment,repo);
     return {result:{summary,comment,head:start.head,provider,tests},jira_ref:null,pr_ref:String(number)};
   } finally {

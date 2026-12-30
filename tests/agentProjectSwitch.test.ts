@@ -86,6 +86,7 @@ test("PR Quality opens the details page without advertising an automatic run", t
   nav.exports = { ...navigation, useRouter: () => ({}) };
   t.after(() => { nav.exports = navigation; });
   t.mock.method(hooks, "useEffect", () => {});
+  t.mock.method(hooks, "useCallback", (fn: unknown) => fn);
   const agent = {id:3, type:"pr_quality", name:"PR Quality", config:{repo:"org/docs",prNumber:9}};
   t.mock.method(hooks, "useState", (initial: unknown) => [Array.isArray(initial) ? [agent] : false, () => {}]);
   const { renderToStaticMarkup } = require("react-dom/server");
