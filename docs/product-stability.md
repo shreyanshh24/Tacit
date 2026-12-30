@@ -109,3 +109,155 @@ runs on the same machine with similar load. The separate four-case retrieval
 check looks for required phrases in prompts. Only --live sends synthetic
 prompts to Gemini and evaluates generated phrases. Phrase checks are not
 semantic grading. --synthetic skips MiniLM and quality checks entirely.
+
+## Optional worker-thread retrieval experiment
+
+The default remains synchronous. To try two read-only SQLite readers, set
+TACIT_RETRIEVAL_WORKERS=1 before starting the Next.js server from the project
+root. Unset it and restart to switch back. The asynchronous search path sends
+only the project ID, query vector and result limit. The main thread rechecks
+active project documents before returning text. The pool accepts up to 32
+outstanding requests per instance, rejecting excess work instead of queuing
+without limit. This does not move embedding generation or Jira key lookup.
+
+Compare npm run bench:concurrency with npm run bench:concurrency -- --workers.
+Use the same BENCH_ROUNDS for both. The worker scan timing includes queue
+wait, transfer and hydration. Exact equality is checked against synchronous
+results before timing and on the four retrieval cases.
+
+Local Windows sample with MiniLM, 10 warm rounds per condition, 10,000 rows.
+All values are p95 milliseconds. The event-loop monitor samples at 5 ms.
+
+| Callers | Sync HTTP | Worker HTTP | Sync event-loop delay | Worker event-loop delay |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 147.0 | 159.7 | 145.8 | 16.1 |
+| 5 | 677.2 | 541.0 | 667.9 | 16.2 |
+| 10 | 1410.2 | 979.9 | 1400.9 | 16.2 |
+
+These short sequential runs show a responsiveness benefit under contention
+and a single-caller trade-off. The worker uses SQLite iteration while the
+baseline materializes rows, so the comparison covers both execution paths.
+Measure end-to-end Chat and memory use under sustained load before changing
+the default. This does not measure provider latency or answer quality.
+
+## Live Gemini Chat evaluation
+
+Run npm run eval:chat explicitly with GOOGLE_API_KEY configured in .env.local.
+This uses quota. The standard test:browser command excludes the live spec.
+The runner builds a temporary production copy, seeds 10,000 synthetic documents
+(four policies and repeated distractors), and sends five fresh /memory turns
+per mode via Playwright. Only the server process receives the model key.
+Use npm run eval:chat -- --workers-only --cases=false-premise,missing-budget
+for targeted retries. Never combine retries with original observations silently.
+
+Time starts at Enter. First is when Playwright detects visible answer text.
+Completion includes polling for persisted status and the UI leaving generation.
+The first turn after a server start includes MiniLM startup. Prompt routing is
+fixed to memory. This is sequential single-user latency, not a load test.
+Quality flags are heuristics. Review the synthetic text and individual claims.
+A failed turn fails the live spec. Quality flags are reported separately.
+
+### Local Gemini 3.1 Flash-Lite run
+
+First visible / complete in seconds. Original pass stopped at the first 503.
+The revised runner continues through 503s. The same eight source IDs in the
+same order were retrieved per question across all attempts.
+
+| Question | Sync | Workers | Worker repeat | Targeted worker retry |
+| --- | --- | --- | --- | --- |
+| Current plan | 2.94 / 3.30 | 2.44 / 2.68 | 503 | — |
+| Historical plan | 3.47 / 3.62 | 1.40 / 1.41 | 503 | — |
+| Shipping conflict | 2.38 / 2.74 | 11.13 / 11.33 | 1.43 / 1.45 | — |
+| MongoDB premise | 3.94 / 4.04 | 503 | 503 | 68.08 / 68.10 |
+| Unknown budget | 32.61 / 32.62 | — | 503 | timeout at 121 s |
+
+The synchronous warm median was 3.71 s to text and 3.83 s to completion.
+Do not infer worker causality from sequential, uneven provider availability.
+On the 68.10 s turn, server preparation took 1.01 s and the provider 66.67 s.
+Five HTTP 503s and one timeout prevented a complete comparison. Both current
+answers gave the correct plan but cited only the original note on a line that
+also explained the later concurrency rationale. The initial phrase checks
+missed this, so a dedicated line-level regression was added. No prompt change.
+
+## Gemini 503 recovery and Chat deadline
+
+Unified Chat budgets 30 seconds from server turn start for Gemini answers.
+Routing retains its 8-second cap and memory fallback. Routing, prompt preparation,
+retry waits and model streaming consume the turn budget. Standalone structured
+calls (including extraction) retain their 60-second default per call. Claude,
+local capture and decision listing keep their existing behavior.
+
+Only SDK errors with numeric HTTP status 503 qualify for automatic retries.
+Each provider call has at most three attempts with 300–449 ms then 600–749 ms
+backoff. A delay that cannot fit ends the call. Once any text has been emitted,
+a failure preserves partial output and marks the turn failed without restarting.
+Retries do not rerun handlers or database writes. Quota and auth errors pass
+through without retry. The budget aborts provider requests and rejects late
+results. Synchronous work can delay timers, local reads can finish in the
+background, and browser polling adds time before a user sees the result.
+
+This trades some slow successes for bounded waiting. The earlier 32 s and
+68 s examples would miss this target. Re-evaluate success rate, timeouts,
+provider load and visible latency on live runs before tuning the budget.
+Offline regression tests in tests/geminiReliability.test.ts simulate provider
+failures without sending project data or using quota.
+
+## Claim-level attribution in memory answers
+
+Version metadata now appears separately from retrieved text. Chat identifies
+the former document and the current decision's exact backing document. Missing
+successor evidence can fill unused slots up to the existing ten-document cap.
+There is no filename-based substitution for an unavailable version. The memory
+endpoint and saved Chat use the same context builder.
+
+Before saving or streaming new memory text, Tacit checks citation IDs against
+the selected sources one sentence at a time. Unknown labels become "(source
+unverified)". For a direct replacement with a single matching reason, the
+English-language guard can correct an original-only rationale citation when the
+reason occurs in the successor text and not the original. Comparisons can retain
+both links. The guard avoids guessing between multiple replacements, rewriting
+negated statements or transferring a first-change reason to a later version.
+This is a narrow text check, not proof that every claim follows from its evidence.
+Unmatched paraphrases and contradictory text still need human review.
+
+No extra inference call is made. Sentence buffering can delay first visible
+text. Provider first-token measurement is taken before buffering. Existing
+saved answers and review history are unchanged.
+
+Use npm run eval:chat -- --cases=current-policy,historical-comparison for a
+live diagnostic with synthetic sources. Inspect the issues array and actual
+answer for every turn. A completed browser run alone does not certify accuracy.
+
+## Phase 2.5C expanded evaluation set
+
+The previous four-case offline and five-question browser results above are historical.
+Both runners now use the same 15 questions in scripts/evalCorpus.ts and the shared
+SQLite seed in scripts/evalSeed.ts. Each fixture has 10,000 active documents in
+the evaluated project plus three excluded controls. The synthetic noise repeats
+32 templates. This is a regression corpus rather than a diverse customer sample.
+
+| Scenario IDs | Expected behavior |
+| --- | --- |
+| current-policy, historical-comparison | Distinguish the two migration plans and cite their respective versions. |
+| conflicting-policy, false-premise, missing-budget | Surface conflicting shipping rules, challenge the MongoDB premise and avoid inventing a budget. |
+| exact-ticket, sibling-project | Distinguish PAY-7 from PAY-70. Return the active project's OPS-42 value despite the same key in a sibling project. |
+| quarantine, stale-version | Ignore quarantined checkout retention guidance and superseded archive compression guidance. |
+| two-sources | Attribute the billing export owner and format to the correct sources in their respective sentences. |
+| inclusive-boundary, rollout-status | Include exactly 250 in rebate eligibility. Distinguish staging from production. |
+| ownership, explicit-negation, paraphrased-recall | Identify the incident commander, preserve a prohibition and find an inactivity timeout from a paraphrase. |
+
+Run npm run eval:retrieval and npm run eval:retrieval -- --workers with MiniLM
+cached. These skip load testing and require no Gemini key. The top eight results
+must contain required phrases and exact expected source IDs and content. Forbidden
+control markers in any retrieved row fail the run. Worker output is compared with
+the synchronous ranking. Both modes passed all 15 cases locally. An independent
+check of runMemory also found all 15 expected evidence sets.
+
+For generated answers, npm run eval:chat now attempts up to 30 synthetic Chat
+turns across both modes, plus any bounded retries. To limit Gemini usage, run
+npm run eval:chat -- --cases=exact-ticket,two-sources,sibling-project for a subset.
+The runner emits retrieval and answerIssues separately. Read the per-turn output.
+Quality warnings are diagnostic, while transport failures fail the browser test.
+A keyword or phrase check can miss an incorrect paraphrase or flag a valid one.
+Review disagreement examples manually. Do not interpret the offline retrieval
+score as generated-answer accuracy, tenant authorization coverage or a production SLA.

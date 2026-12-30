@@ -14,7 +14,7 @@ Two surfaces: **Chat** (auto-routed memory / foresight / assumptions / decisions
 
 - **Node.js 20+**
 - Sign in to Claude Code or Antigravity CLI for Daily Scrum and Ticket Tester.
-  PR Security still requires Claude Code. Chat has its own provider setting.
+  PR Security still requires Claude Code. Chat has its own [AI gateway configuration](docs/ai-gateway.md).
 - Install **Git** and **GitHub CLI** (`gh`) for GitHub-backed workflows.
   Verified users [connect a GitHub App](docs/github-connection.md) in Settings.
   Only legacy demo projects use the machine's `gh auth login`.
@@ -44,8 +44,11 @@ npm run dev            # http://localhost:3000
 # Google sign-in (OAuth web client ID, separate from the Gemini key)
 GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
 
-# Engine: use the local Claude Code login (default). No key required.
-LLM_PROVIDER=claude
+# Chat and memory generation. Restart after changes.
+LLM_PROVIDER=gemini                 # default, or claude / openai
+# LLM_FALLBACK_PROVIDER=openai      # optional server-wide Gemini fallback
+# OPENAI_API_KEY=                   # server only
+# OPENAI_MODEL=                     # Responses API model supporting JSON and streaming
 # CLAUDE_BIN=claude                 # override if `claude` isn't on PATH
 
 # Server-wide agent setting. See docs/agent-providers.md for PR Quality.
@@ -66,7 +69,7 @@ JIRA_BASE_URL=https://your-site.atlassian.net
 JIRA_EMAIL=you@example.com
 JIRA_API_TOKEN=ATATT...
 
-# Only if LLM_PROVIDER=gemini:
+# Required for Gemini generation or Gemini diff-only PR Quality review:
 # GOOGLE_API_KEY=AIza...
 # GEMINI_MODEL=gemini-2.5-flash
 ```
@@ -207,10 +210,18 @@ so **restart `npm run dev` after adding scheduled/watching agents**.
 
 ## Tech
 
-Next.js 16 (App Router) + TypeScript + Tailwind · SQLite (`better-sqlite3`) ·
+Next.js 16 (App Router) + TypeScript + Tailwind · PostgreSQL 17 / SQLite (`better-sqlite3`) ·
 local `Xenova/all-MiniLM-L6-v2` embeddings + cosine search · generation via the
 Claude Code, Antigravity and Gemini · Jira REST v3 · GitHub App and `gh`.
 
 ## Full documentation
 
 See **[docs/README.md](./docs/README.md)**.
+
+## Local database
+
+Promoted installations use persistent local PostgreSQL. Run `npm run dev` to start the service and Tacit, then `npm run pg:live:check` to verify it. On Windows the service uses Docker in Ubuntu WSL. New checkouts without local promotion state still use SQLite. The earlier `pg:up` and `pg:verify` commands operate on a separate staging database. See [operation and recovery](docs/postgres-migration.md).
+
+### Vector retrieval experiments
+
+Run `npm run bench:pgvector` for the isolated size sweep and `npm run bench:pgvector -- --sensitivity` for the reordered 10,000-document run. See [retrieval speed and evidence quality](docs/pgvector-evaluation.md) for prerequisites, results and limitations.
