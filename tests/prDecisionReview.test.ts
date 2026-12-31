@@ -19,7 +19,7 @@ db.exec(`INSERT INTO projects(id,team_id,name) VALUES(1,1,'Shop'),(2,1,'Other');
     (54,2,'Foreign rule','retry in another project','[]');
   INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason) VALUES(1,52,53,2,7,'charges');`);
 
-let title: string, ref: string, reply: Record<string, unknown>, embedFails: boolean;
+let title: string, ref: string, reply: Record<string, unknown>, conflicts: unknown, embedFails: boolean;
 let sent: { diff: string; decisions?: { decisionId: number }[] }[], posts: string[];
 // Retries, paise and everything else are unrelated directions.
 mock.module("../lib/embeddings", { namedExports: { embed: async (text: string) => {
@@ -35,7 +35,11 @@ mock.module("../lib/github", { namedExports: {
   prepareQualityWorkdir: async () => assert.fail(), prepareWorkdir: async () => assert.fail(), cleanupWorkdir: () => {},
 } });
 mock.module("../lib/gemini", { namedExports: {
-  generateJSON: async (prompt: string) => { sent.push(JSON.parse(prompt)); return reply; },
+  generateJSON: async (prompt: string) => {
+    const data = JSON.parse(prompt);
+    sent.push(data);
+    return data.decisions ? { conflicts } : reply;
+  },
   friendlyGeminiError: () => "", streamText: async () => {},
 } });
 
@@ -43,24 +47,32 @@ beforeEach(() => {
   delete process.env.AGENT_PROVIDER;
   delete process.env.TACIT_PR_QUALITY_DECISIONS;
   title = "Handle flaky charges"; ref = "fix/charges"; embedFails = false; sent = []; posts = [];
-  reply = { summary: "Adds retries.", suggestions: [], verification: "Charge once.", conflicts: [] };
+  reply = { summary: "Adds retries.", suggestions: [], verification: "Charge once." };
+  conflicts = [];
+  configure({});
 });
+function configure(extra: object) {
+  db.prepare("UPDATE agents SET config=? WHERE id=1").run(JSON.stringify({ repo: "org/shop", prNumber: 9, ...extra }));
+}
 async function run() {
   const { runAgent } = await import("../lib/agents/runner");
   const row = db.prepare("SELECT status,log,result FROM agent_runs WHERE id=?").get(await runAgent(1)) as Record<string, string>;
   return { status: row.status, log: row.log, result: JSON.parse(row.result) };
 }
-const given = () => sent[0].decisions?.map(d => d.decisionId);
+const given = () => sent.find(s => s.decisions)?.decisions?.map(d => d.decisionId);
 
 test("a PR without a ticket is checked against current decisions from its own project", async () => {
-  reply.conflicts = [{ decisionId: 50, explanation: "Retries in the client although the gateway owns them." }];
+  conflicts = [{ decisionId: 50, explanation: "Retries in pay_client although PRIVATE-WORDING applies." }];
   const row = await run();
   assert.equal(row.status, "done", row.log);
   assert.deepEqual(given()?.sort(), [50, 53]);
-  assert.match(posts[0], /Conflicts with project decisions\*\*\n- Retries in the client/);
-  assert.doesNotMatch(posts[0], /PRIVATE-WORDING|decision=|\b50\b/);
+  // The call that writes the public review sees the diff and nothing else.
+  assert.deepEqual(sent.map(s => Object.keys(s)), [["diff"], ["diff", "decisions"]]);
+  assert.match(posts[0], /may conflict with a saved project decision/);
+  assert.doesNotMatch(posts[0] + row.result.comment, /PRIVATE-WORDING|pay_client|Gateway owns|\b50\b/);
   const html = renderToStaticMarkup(createElement(ResultView, { res: row.result }));
   assert.match(html, /href="\/decisions\?decision=50"[^>]*>Gateway owns retries/);
+  assert.match(html, /Retries in pay_client although PRIVATE-WORDING/);
 });
 
 test("a ticket in the title or branch still loads its decision first, without duplicates", async () => {
@@ -72,14 +84,24 @@ test("a ticket in the title or branch still loads its decision first, without du
 
 test("a clean check is reported in Tacit and leaves the GitHub comment alone", async () => {
   const row = await run();
-  assert.doesNotMatch(posts[0], /Conflicts/);
+  assert.doesNotMatch(posts[0], /decision/i);
   assert.match(renderToStaticMarkup(createElement(ResultView, { res: row.result })), /No conflicts found with 2 related decisions/);
 });
 
+test("explanations reach GitHub only when the agent explicitly allows it", async () => {
+  conflicts = [{ decisionId: 50, explanation: "Retries in pay_client." }];
+  configure({ decisionDetails: "true" });
+  await run();
+  assert.doesNotMatch(posts[0], /Retries in/);
+  configure({ decisionDetails: true });
+  await run();
+  assert.match(posts[1], /- Retries in pay\\_client\./);
+});
+
 test("missing conflicts, unknown IDs and repeats never publish", async () => {
-  for (const conflicts of [undefined, [{ decisionId: 54, explanation: "x" }], [{ decisionId: 51, explanation: "x" }],
+  for (const bad of [undefined, [{ decisionId: 54, explanation: "x" }], [{ decisionId: 51, explanation: "x" }],
     [{ decisionId: 50, explanation: "x" }, { decisionId: 50, explanation: "y" }], [{ decisionId: 50 }], [null]]) {
-    reply.conflicts = conflicts;
+    conflicts = bad;
     assert.equal((await run()).status, "failed");
   }
   assert.deepEqual(posts, []);
@@ -96,6 +118,6 @@ test("an unavailable embedding model falls back to ticket links and says so", as
 test("the off switch sends only the diff", async () => {
   process.env.TACIT_PR_QUALITY_DECISIONS = "off"; ref = "feature/PAY-12";
   const row = await run();
-  assert.deepEqual(Object.keys(sent[0]), ["diff"]);
+  assert.deepEqual(sent.map(s => Object.keys(s)), [["diff"]]);
   assert.equal(row.result.decisionsChecked, undefined);
 });

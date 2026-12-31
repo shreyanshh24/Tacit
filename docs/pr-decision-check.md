@@ -8,19 +8,25 @@ reports changes that go against one.
    current decision using the local MiniLM model. Up to 4 more decisions
    scoring at least 0.25 are added. Replaced, flagged and foreign decisions are
    excluded.
-3. The reviewer decides which of those apply and returns `conflicts`. Tacit
-   rejects the review if a conflict names a decision it was not given.
+3. A separate model call decides which of those apply and returns `conflicts`.
+   Tacit rejects the result if a conflict names a decision it was not given.
 
-The GitHub comment describes each conflict in the reviewer's words. The run in
-Tacit links to the decision itself. If the local model cannot load, only
+The run in Tacit explains each conflict and links to the decision. If the local model cannot load, only
 decisions linked by ticket are checked and the run log says so.
 
 ## Where decision text goes
 
 Matching runs locally. The matched decisions are then sent to the reviewer with
 the diff: Google's Gemini API, or Antigravity when `AGENT_PROVIDER=antigravity`.
-The reviewer is told to keep private wording out of the comment, but that is an
-instruction, not a guarantee. Anyone who can read the PR can read the comment.
+
+The model call that writes the GitHub review never receives decisions. When a
+conflict is found the comment only says that one may exist. Readers can still
+infer that a rule covers the changed code. To post the explanations as well,
+tick "Explain decision conflicts on GitHub" when creating the agent. Agents
+created earlier use the short comment.
+
+This does not cover PR Security, which still receives decisions linked by ticket
+in the same call that writes its GitHub comment.
 
 Set `TACIT_PR_QUALITY_DECISIONS=off` and restart the worker to disable the check.
 

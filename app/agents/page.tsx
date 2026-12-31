@@ -205,6 +205,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   const [branchError, setBranchError] = useState(false);
   const [pulls, setPulls] = useState<{repo:string; prs:{number:number; title:string; baseRefName:string}[]}>();
   const [prNumber, setPrNumber] = useState("");
+  const [decisionDetails, setDecisionDetails] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -234,7 +235,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
     setSaving(true);
     const config: Record<string, unknown> =
       type === "pr_quality"
-        ? {repo:pulls?.repo, prNumber:Number(prNumber)}
+        ? {repo:pulls?.repo, prNumber:Number(prNumber), decisionDetails}
         : type === "tester"
         ? { branch, ticketKey }
         : type === "pr_security"
@@ -260,7 +261,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
             key={t}
             onClick={() => {
               if (type === t) return;
-              setType(t); setError(""); setPulls(undefined); setPrNumber("");
+              setType(t); setError(""); setPulls(undefined); setPrNumber(""); setDecisionDetails(false);
             }}
             aria-pressed={type === t}
             className={`rounded-lg border px-3 py-1.5 text-xs ${
@@ -290,6 +291,12 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
               {pulls.prs.map(pr => <option value={pr.number} key={pr.number}>#{pr.number} {pr.title} → {pr.baseRefName}</option>)}
             </select>
           </Field>)}
+        {type === "pr_quality" && !error && pulls && (
+          <label className="flex items-start gap-2 text-[12px] text-ink">
+            <input type="checkbox" className="mt-0.5" checked={decisionDetails} onChange={e => setDecisionDetails(e.target.checked)} />
+            <span>Explain decision conflicts on GitHub. Anyone who can see the pull request will be able to read them. When off, the explanation stays in Tacit.</span>
+          </label>
+        )}
         {branchError && <p role="alert" className="text-sm text-muted">Could not load branches. Check GitHub access in Settings.</p>}
         {type === "tester" && (
           <>

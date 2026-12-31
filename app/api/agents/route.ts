@@ -58,7 +58,8 @@ export async function POST(req: Request) {
     const prNumber = body.config?.prNumber;
     if (!repo || body.config?.repo !== repo || !Number.isSafeInteger(prNumber) || prNumber < 1 || body.schedule_cron)
       return NextResponse.json({error:"Select an open PR from this project."}, {status:400});
-    body.config = {repo, prNumber};
+    // Quoting private decisions on GitHub is opt-in.
+    body.config = {repo, prNumber, ...(body.config.decisionDetails === true ? {decisionDetails:true} : {})};
   }
   const row=await operationsDb().create(session.projectId,type,body?.name||defaultName(type),
     JSON.stringify(body?.config??{}),body?.schedule_cron||null);

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentProvider } from "./provider";
-import { qualityDecisionContext } from "./prompts";
+import { decisionCheck } from "./prompts";
 import { runQualityTests, testCandidates } from "./qualityTests";
 
 const instructions = `You are Tacit's PR Quality reviewer. Evaluate only the supplied diff.
@@ -24,20 +24,7 @@ function line(value: unknown): string {
     .replace(/[\\*`_\[\]~|#]/g, "\\$&");
 }
 
-type Decisions = Parameters<typeof qualityDecisionContext>[0];
-
-/** Accept only conflicts that point at a decision the reviewer was actually given. */
-function readConflicts(value: unknown, decisions: Decisions) {
-  if (!decisions.length) return [];
-  if (!Array.isArray(value) || value.length > decisions.length) throw new Error("Invalid quality review.");
-  const seen = new Set<number>();
-  return value.map(item => {
-    const match = decisions.find(d => d.entry.id === item?.decisionId);
-    if (!match || seen.has(match.entry.id)) throw new Error("Invalid quality review.");
-    seen.add(match.entry.id);
-    return {decisionId:match.entry.id,title:match.entry.title,explanation:line(item.explanation)};
-  });
-}
+type Decisions = Parameters<typeof decisionCheck>[0];
 
 async function askAntigravity(task: string, data: object) {
   const dir = mkdtempSync(join(tmpdir(),"tacit-review-"));
@@ -53,22 +40,41 @@ async function askAntigravity(task: string, data: object) {
   }
 }
 
-/** Ask the configured model for a review and validate every field. Posts nothing. */
-export async function reviewDiff({diff,tests,saved=[],local}: {diff:string; tests?:object; saved?:Decisions; local:boolean}) {
-  const { guidance, decisions } = qualityDecisionContext(saved);
-  const extra = decisions.length ? {decisions} : {};
-  const review = local ? await askAntigravity(instructions +
-    "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass." + guidance,
-    {diff,tests:tests ?? null,...extra}) : await generateJSON(JSON.stringify({diff,...extra}), instructions + guidance).catch(() => {
+async function askGemini(task: string, data: object) {
+  return generateJSON(JSON.stringify(data), task).catch(() => {
     throw new Error("Gemini review failed. Check GOOGLE_API_KEY, model and quota.");
   });
+}
+
+/** Review the diff and validate every field. Posts nothing. */
+export async function reviewDiff({diff,tests,local}: {diff:string; tests?:object; local:boolean}) {
+  const review = local ? await askAntigravity(instructions +
+    "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass.",
+    {diff,tests:tests ?? null}) : await askGemini(instructions,{diff});
   if (!Array.isArray(review?.suggestions) || review.suggestions.length > 3)
     throw new Error("Invalid quality review.");
   return {summary:line(review.summary),verification:line(review.verification),
-    suggestions:review.suggestions.map(line) as string[],conflicts:readConflicts(review.conflicts,saved)};
+    suggestions:review.suggestions.map(line) as string[]};
 }
 
-export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number}, phase: (message:string)=>void,
+/** Compare the diff with saved decisions. The explanations can quote private rules. */
+export async function findConflicts({diff,saved,local}: {diff:string; saved:Decisions; local:boolean}) {
+  if (!saved.length) return [];
+  const {instructions:task,decisions} = decisionCheck(saved);
+  const value = (await (local ? askAntigravity : askGemini)(task,{diff,decisions}))?.conflicts;
+  if (!Array.isArray(value) || value.length > saved.length) throw new Error("Invalid decision check.");
+  const seen = new Set<number>();
+  return value.map(item => {
+    // Accept only decisions the model was actually given.
+    const entry = saved.find(d => d.entry.id === item?.decisionId)?.entry;
+    if (!entry || seen.has(entry.id)) throw new Error("Invalid decision check.");
+    seen.add(entry.id);
+    line(item.explanation);
+    return {decisionId:entry.id,title:entry.title,explanation:(item.explanation as string).trim().replace(/\s+/g," ")};
+  });
+}
+
+export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number; decisionDetails?:boolean}, phase: (message:string)=>void,
   checkpoint:()=>Promise<void>=async()=>{},
   loadDecisions:(pr:{title:string;branch:string;diff:string})=>Promise<Decisions>=async()=>[]) {
   const number = config.prNumber;
@@ -121,7 +127,12 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     }
     await checkpoint();
     phase("Reviewing the diff with "+provider);
-    const {summary,verification,suggestions,conflicts} = await reviewDiff({diff,tests,saved,local});
+    const {summary,verification,suggestions} = await reviewDiff({diff,tests,local});
+    if (saved.length) {
+      await checkpoint();
+      phase(`Checking ${saved.length} saved decision(s) with ${provider}`);
+    }
+    const conflicts = await findConflicts({diff,saved,local});
     const evidence = tests
       ? `**Local tests · ${tests.runner}** — ${tests.passed} passed, ${tests.failed} failed\n` +
         tests.files.map(f=>"- `"+f+"`").join("\n")
@@ -130,7 +141,9 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     const comment = [
       "## Tacit · PR Quality Review",
       summary,
-      ...(conflicts.length ? ["**Conflicts with project decisions**\n" + conflicts.map(c => "- "+c.explanation).join("\n")] : []),
+      ...(conflicts.length ? ["**Project decisions**\n" + (config.decisionDetails === true
+        ? conflicts.map(c => "- "+line(c.explanation)).join("\n")
+        : "This change may conflict with a saved project decision. Open this review in Tacit for details.")] : []),
       "**Suggestions**\n" + (suggestions.length ? suggestions.map(s => "- "+s).join("\n") : "No changes suggested."),
       "**Suggested verification**\n"+verification,
       evidence,

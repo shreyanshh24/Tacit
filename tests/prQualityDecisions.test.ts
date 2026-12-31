@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { qualityDecisionContext } from "../lib/agents/prompts";
+import { decisionCheck } from "../lib/agents/prompts";
 import { diffQueries, rankDecisions } from "../lib/agents/prDecisions";
 
 // Build a decision match in the shape loadDecisionContext returns, without the DB.
-type Matches = Parameters<typeof qualityDecisionContext>[0];
+type Matches = Parameters<typeof decisionCheck>[0];
 const match = (over: object = {}): Matches[number] => ({
   ticketKeys: ["CRM360-12"],
   entry: {
@@ -18,24 +18,12 @@ const match = (over: object = {}): Matches[number] => ({
   ...over,
 }) as Matches[number];
 
-test("qualityDecisionContext is a no-op with no decisions", () => {
-  assert.deepEqual(qualityDecisionContext([]), { guidance: "", decisions: [] });
-});
-
-test("qualityDecisionContext asks for contradiction flags and carries decision excerpts", () => {
-  const ctx = qualityDecisionContext([match()]);
-  assert.match(ctx.guidance, /SAVED PROJECT DECISIONS/);
-  assert.match(ctx.guidance, /conflicts in the JSON/);
-  assert.match(ctx.guidance, /may be unrelated/);
-  assert.equal(ctx.decisions.length, 1);
-  assert.match(JSON.stringify(ctx.decisions), /Gateway owns retries/);
-  // No linked-ticket caveat unless a match arrived via a related Jira path.
-  assert.doesNotMatch(ctx.guidance, /linked Jira ticket/);
-});
-
-test("qualityDecisionContext adds the linked-ticket caveat only for related matches", () => {
-  const ctx = qualityDecisionContext([match({ relatedVia: { from: "CRM360-1", to: "CRM360-12", hops: 1 } })]);
-  assert.match(ctx.guidance, /linked Jira ticket/);
+test("the decision check carries excerpts and adds the linked-ticket caveat only when needed", () => {
+  const direct = decisionCheck([match()]);
+  assert.match(JSON.stringify(direct.decisions), /Gateway owns retries/);
+  assert.doesNotMatch(direct.instructions, /linked Jira ticket/);
+  const related = decisionCheck([match({ relatedVia: { from: "CRM360-1", to: "CRM360-12", hops: 1 } })]);
+  assert.match(related.instructions, /linked Jira ticket/);
 });
 
 test("each changed line stays searchable in a large file, and lock files are skipped", () => {
