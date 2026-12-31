@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test.beforeEach(async ({page,context,baseURL})=>{
   await context.addCookies([{name:"tacit_session",value:process.env.TEST_SESSION!,url:baseURL!}]);
@@ -17,12 +17,29 @@ const routes = [
   ["/settings","Team & members","/api/teams/1/members",/could not load members/i],
 ] as const;
 
+async function openQueue(page: Page) {
+  const panel=page.getByRole("region",{name:"Job queue"});
+  const toggle=panel.getByRole("button",{name:/^Job queue/});
+  await expect(toggle).toHaveAttribute("aria-expanded","false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded","true");
+  return panel;
+}
+
 for (const [path,title,api,message] of routes) {
+  const heading = path === "/" ? "What does your project remember?" : path === "/agents" ? "Your agents" : title;
+  async function expectLoaded(page: Page) {
+    await expect(page.getByRole("heading",{name:heading,exact:true})).toBeVisible();
+    if(path==="/") await expect(page.getByRole("button",{name:"Saved review"})).toBeVisible();
+    if(path==="/agents") await expect(page.getByText("Quality fixture",{exact:true})).toBeVisible();
+  }
   test(title+" loads", async ({page})=>{
     await page.goto(path);
-    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expectLoaded(page);
     await expect(page.getByText("Hidden fixture")).toHaveCount(0);
     if(path==="/") {
+      await expect(page.getByText("Saved answer")).toHaveCount(0);
+      await page.getByRole("button",{name:"Saved review"}).click();
       await expect(page.getByText("Valid assumption")).toBeVisible();
       await expect(page.getByText(/Some card details/)).toBeVisible();
     }
@@ -30,9 +47,8 @@ for (const [path,title,api,message] of routes) {
       await expect(page.getByText(/3 passed, 1 failed/)).toBeVisible();
       await expect(page.getByText("Payment boundary")).toBeVisible();
     }
-    if(path==="/agents") await expect(page.getByText("Quality fixture",{exact:true})).toBeVisible();
     if(path==="/jira") await expect(page.getByText("Not connected",{exact:true})).toBeVisible();
-    if(path==="/activity") await expect(page.getByText(/No activity yet/)).toBeVisible();
+    if(path==="/activity") await expect(page.getByText(/Nothing yet\. Tell Chat/)).toBeVisible();
     if(path==="/decisions") await expect(page.getByText(/No decisions extracted/)).toBeVisible();
     if(path==="/settings") await expect(page.getByText(/Members \(1\)/)).toBeVisible();
     if(path==="/needs-review") await expect(page.getByText("Reviewed",{exact:true})).toBeVisible();
@@ -43,7 +59,7 @@ for (const [path,title,api,message] of routes) {
     await expect(page.getByText(message).first()).toBeVisible();
     await page.unroute("**"+api);
     await page.reload();
-    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expectLoaded(page);
     await expect(page.getByText(message)).toHaveCount(0);
   });
 }
@@ -105,10 +121,11 @@ test("new project works without native prompts and keeps the name after a failed
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt() is not supported."); };
   });
-  await page.goto("/");
+  await page.goto("/?conversation=1");
+  await expect(page.getByText("Saved answer")).toBeVisible();
   const toggle = page.getByTitle("Switch project");
   await toggle.click();
-  const add = page.getByRole("button", {name:"+ New project", exact:true});
+  const add = page.getByRole("button", {name:"New project", exact:true});
   await add.click();
   const name = page.getByRole("textbox", {name:"Project name"});
   await expect(name).toBeFocused();
@@ -126,15 +143,32 @@ test("new project works without native prompts and keeps the name after a failed
   await page.unroute("**/api/projects");
   await create.click();
   await expect(toggle).toContainText("Alpha workspace");
+  await expect(page).toHaveURL("/");
   await page.reload();
   await expect(toggle).toContainText("Alpha workspace");
+  await expect(page.getByText("No conversations yet.")).toBeVisible();
+  await expect(page.getByText("Saved answer")).toHaveCount(0);
+  await expect(page.getByText(/Could not load this conversation/)).toHaveCount(0);
   await toggle.click();
   await page.getByRole("button",{name:/Browser Lab/}).click();
   await expect(toggle).toContainText("Browser Lab");
 });
 
+test("new chat clears a saved answer link across reloads", async ({page})=>{
+  await page.goto("/?conversation=1&answer=1#answer-1");
+  await expect(page.getByText("Saved answer")).toBeVisible();
+  await page.getByRole("button",{name:"+ New chat",exact:true}).click();
+  await expect(page).toHaveURL("/");
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Saved review"})).toBeVisible();
+  await expect(page.getByText("Saved answer")).toHaveCount(0);
+});
+
 test("both inline citations reopen their own saved text after reload", async ({page})=>{
   await page.goto("/");
+  await page.getByRole("button",{name:"Saved review"}).click();
+  await expect(page.getByText("Saved answer")).toBeVisible();
+  await expect(page).toHaveURL("/?conversation=1");
   await page.reload();
   const dialog = page.getByRole("dialog",{name:"Source document"});
   for (const [id,body] of [["UPLOAD-3","Old plan"],["UPLOAD-4","New plan"]]) {
@@ -159,9 +193,9 @@ test("agent without a repository persists its failure and cannot run a sibling a
   const monitor=await (await request.get("/api/agents/queue")).json();
   if(monitor.enabled){
     await page.goto("/agents");
-    const panel=page.getByRole("region",{name:"Job queue"});
+    const panel=await openQueue(page);
     await expect(panel).toContainText("Execution service available");
-    await expect(panel).toContainText("This project");
+    await expect(panel).toContainText(/only this project/i);
     await expect(panel).toContainText("No GitHub repository assigned");
     await expect(panel).toContainText("Manual");
     await expect(panel).not.toContainText("Hidden fixture");
@@ -178,10 +212,12 @@ test("an open agent card follows queue status without a reload",async({page})=>{
     runs:[{id:9999,agent_id:1,name:"Quality fixture",status,origin:"Automatic · PR watcher"}]
   }}));
   await page.goto("/agents");
-  const panel=page.getByRole("region",{name:"Job queue"});
+  const panel=await openQueue(page);
   await expect(panel).toContainText("Automatic · PR watcher");
-  await expect(page.getByRole("button",{name:"queued",exact:true})).toBeVisible();
+  const card=page.locator(".agent-row").filter({hasText:"Quality fixture"});
+  await expect(card.getByText("Waiting",{exact:true})).toBeVisible();
+  await expect(panel.getByText("queued",{exact:true})).toBeVisible();
   status="done";
-  await expect(page.getByRole("button",{name:"done",exact:true})).toBeVisible({timeout:8500});
+  await expect(card.getByText("Done",{exact:true})).toBeVisible({timeout:8500});
   await expect(panel).toContainText("done");
 });

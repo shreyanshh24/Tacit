@@ -197,6 +197,7 @@ export default function ChatPage() {
   }, []);
 
   function newChat() {
+    window.history.replaceState(null, "", "/");
     setMessageError(false);
     if (pollRef.current) clearTimeout(pollRef.current);
     activeIdRef.current = null;
@@ -275,7 +276,12 @@ export default function ChatPage() {
             conversations.map((c) => (
               <button
                 key={c.id}
-                onClick={() => { openConversation(c.id); setShowHistory(false); }}
+                onClick={() => {
+                  // Keep reloads on this thread and discard any previous answer anchor.
+                  window.history.replaceState(null, "", "/?conversation=" + c.id);
+                  openConversation(c.id);
+                  setShowHistory(false);
+                }}
                 aria-current={c.id === activeId ? "true" : undefined}
                 className={`mb-1 block w-full truncate rounded-lg px-3 py-2 text-left text-sm ${
                   c.id === activeId

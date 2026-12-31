@@ -91,10 +91,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         throw new Error(data.error || "Session expired.");
       }
       const hydrated: Hydrated = { demo: data.demo, team: data.team, member: data.member, project: data.project };
+      // The next project's Chat mounts immediately and reads its link from the URL.
+      if (state.project && state.project.id !== hydrated.project?.id && window.location.pathname === "/"
+          && new URLSearchParams(window.location.search).has("conversation")) {
+        window.history.replaceState(null, "", "/");
+      }
       setState(hydrated);
       return hydrated;
     },
-    [refresh]
+    [refresh, state.project]
   );
 
   const logout = useCallback(async () => {
