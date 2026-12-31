@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { startAgentRun } from "@/lib/agents/runner";
 import { runHostedJobs } from "@/lib/agents/hostedRun";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
+import { AiLimitError, REVIEW_COST } from "@/lib/access";
+import { spendAi } from "@/lib/aiAllowance";
+import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,13 +22,14 @@ export async function POST(
   try {
     const agent = await getProjectAgent(id);
     if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    await spendAi(await getSession(), REVIEW_COST);
     const runId = await startAgentRun(agent.id, "manual");
     runHostedJobs();
     return NextResponse.json({ runId });
   } catch (e) {
     return NextResponse.json(
       { error: String((e as Error).message ?? e) },
-      { status: 500 }
+      { status: e instanceof AiLimitError ? 429 : 500 }
     );
   }
 }

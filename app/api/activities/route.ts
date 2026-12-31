@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const session = await getSession();
+  const session = await getSession({ sample: true });
 
   if (!session.memberId || !session.teamId) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const rows=await featureDb().feed(session);

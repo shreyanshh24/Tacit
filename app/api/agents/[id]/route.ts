@@ -14,7 +14,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const agent = await getProjectAgent(id);
+  const agent = await getProjectAgent(id, { sample: true });
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const runs=await operationReads().runs(agent.project_id!,agent.id).catch(databaseError);
   if(runs instanceof Response) return runs;

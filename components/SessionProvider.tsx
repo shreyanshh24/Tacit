@@ -8,6 +8,11 @@ import {
   useState,
 } from "react";
 
+import type { AccessStatus } from "@/lib/accessStore";
+
+/** Remembers that this browser signs in, so a visitor sees the public page without waiting for the server. */
+export const RETURNING = "tacit-returning";
+
 export interface Team {
   id: number;
   name: string;
@@ -28,10 +33,19 @@ export interface Project {
   jira_project_key: string | null;
 }
 
+const GUEST: Hydrated = { team: null, member: null, project: null, demo: false, hosted: false, access: "none", admin: false, waiting: 0, sample: false };
+
 interface Hydrated {
   demo: boolean;
   /** Running on a public site, where only some agents can run. */
   hosted: boolean;
+  /** Whether this person may create projects. Always "accepted" on their own computer. */
+  access: AccessStatus;
+  /** Runs the public site, and how many people wait for them. */
+  admin: boolean;
+  waiting: number;
+  /** The open project is the shared sample, which nobody can change. */
+  sample: boolean;
   team: Team | null;
   member: Member | null;
   project: Project | null;
@@ -57,18 +71,23 @@ export function useSession(): SessionContextValue {
   return ctx;
 }
 
+const pick = ({ team, member, project, demo, hosted, access, admin, waiting, sample }: Hydrated): Hydrated =>
+  ({ team, member, project, demo, hosted, access, admin, waiting, sample });
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<Hydrated>({ team: null, member: null, project: null, demo: false, hosted: false });
+  const [state, setState] = useState<Hydrated>(GUEST);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback((signal?: AbortSignal) => {
     return fetch("/api/session", { signal })
       .then(res => res.json())
-      .then(({ team, member, project, demo, hosted }) => {
-        if (!signal?.aborted) setState({ team, member, project, demo, hosted });
+      .then((data: Hydrated & { session?: unknown }) => {
+        if (signal?.aborted) return;
+        try { if (data.member) localStorage.setItem(RETURNING, "1"); else localStorage.removeItem(RETURNING); } catch {}
+        setState(pick(data));
       })
       .catch(() => {
-        if (!signal?.aborted) setState({ team: null, member: null, project: null, demo: false, hosted: false });
+        if (!signal?.aborted) setState(GUEST);
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -93,7 +112,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         await refresh();
         throw new Error(data.error || "Session expired.");
       }
-      const hydrated: Hydrated = { demo: data.demo, hosted: data.hosted, team: data.team, member: data.member, project: data.project };
+      const hydrated = pick(data);
       // The next project's Chat mounts immediately and reads its link from the URL.
       if (state.project && state.project.id !== hydrated.project?.id && window.location.pathname === "/"
           && new URLSearchParams(window.location.search).has("conversation")) {

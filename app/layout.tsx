@@ -14,7 +14,7 @@ const marcellus = Marcellus({ variable: "--font-marcellus", subsets: ["latin"], 
 
 export const metadata: Metadata = {
   title: "Tacit — A company that never forgets",
-  description: "AI-powered organizational memory for NimbusPay.",
+  description: "Tacit remembers what your software team decided and why, and checks pull requests against it.",
 };
 
 export default function RootLayout({

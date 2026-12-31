@@ -11,7 +11,7 @@ interface ProjectLite {
 }
 
 export default function ProjectSwitcher() {
-  const { project, setSession, demo } = useSession();
+  const { project, setSession, demo, hosted, access } = useSession();
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [busy, setBusy] = useState(false);
@@ -149,7 +149,7 @@ export default function ProjectSwitcher() {
                     </button>
                   </div>
                 </form>
-              ) : (
+              ) : access === "accepted" && (
               <button
                 onClick={() => { setCreateError(""); setDraft(""); }}
                 disabled={busy}
@@ -161,13 +161,14 @@ export default function ProjectSwitcher() {
               {!demo && <button onClick={() => { setOpen(false); void setSession({ projectId: null }); }} disabled={busy} className="menu-item">
                 Join a project
               </button>}
-              <button
+              {/* The public site opens its shared sample from the project screen. */}
+              {!hosted && <button
                 onClick={loadSample}
                 disabled={busy}
                 className="menu-item"
               >
                 Load the NimbusPay sample
-              </button>
+              </button>}
             </div>
           </div>
         </>

@@ -1,4 +1,6 @@
 import { startUsage, usageSession, type ReportUsage } from "./aiUsage";
+import { AiLimitError } from "./access";
+import { spendAi } from "./aiAllowance";
 import { openai } from "./openai";
 import * as claude from "./claude";
 import * as gemini from "./gemini";
@@ -65,6 +67,7 @@ export function createGateway(provider = "gemini", registry = adapters, fallback
     const started = performance.now();
     const limit = opts.timeoutMs ?? (operation === "stream" ? CHAT_BUDGET_MS : 60_000);
     const session = await usageSession();
+    await spendAi(session);
     let firstError: unknown;
     for (const id of backup ? [name,backup] : [name]) {
       const adapter = registry[id];
@@ -104,7 +107,7 @@ export function createGateway(provider = "gemini", registry = adapters, fallback
   return {
     name,
     chatBudget: (started:number) => primary.chatBudget?.(started),
-    friendlyError: (error:unknown) => error instanceof FallbackError ? error.message : primary.friendlyError(error),
+    friendlyError: (error:unknown) => error instanceof FallbackError || error instanceof AiLimitError ? error.message : primary.friendlyError(error),
     async generateJSON<T = Record<string, unknown>>(prompt:string,system?:string,opts:GenOpts={}) {
       for await (const value of run("json",prompt,system,opts)) return value as T;
       throw new Error("Missing JSON response");

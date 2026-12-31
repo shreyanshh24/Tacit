@@ -6,7 +6,7 @@ function forbidden() {
 }
 
 export async function GET() {
-  const { projectId, memberId } = await getSession();
+  const { projectId, memberId } = await getSession({ sample: true });
   if (!projectId || !memberId) return forbidden();
   const rows=await operationReads().proposals(projectId).catch(databaseError);
   if(rows instanceof Response) return rows;

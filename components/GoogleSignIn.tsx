@@ -60,7 +60,7 @@ export default function GoogleSignIn() {
             body: JSON.stringify({ credential }),
           });
           if (!res.ok) throw new Error();
-          window.location.replace("/");
+          window.location.replace(window.location.pathname);
         } catch {
           setError("Could not verify your Google account. Retry to start a new sign-in.");
           setChecking(false);

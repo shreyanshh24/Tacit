@@ -46,6 +46,7 @@ interface Agent {
 }
 
 export default function AgentsPage() {
+  const { sample } = useSession();
   const router = useRouter();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -132,15 +133,15 @@ export default function AgentsPage() {
       )}
 
       <div className="agents-head">
-        <h2 className="section-heading">Your agents</h2>
+        <h2 className="section-heading">{sample ? "Example reviews" : "Your agents"}</h2>
         {rows.length > 0 && <SearchBox value={query || ""} onChange={setQuery} label="Search agents, pull requests or branches" />}
-        <button
+        {!sample && <button
           onClick={() => { setStartPr(0); setShowNew((s) => !s); }}
           aria-expanded={showNew}
           className={showNew ? "button-quiet" : "button-main"}
         >
           {showNew ? "Close" : "New agent"}
-        </button>
+        </button>}
       </div>
       {showNew && (
         <NewAgentForm
@@ -164,7 +165,7 @@ export default function AgentsPage() {
         ) : (
           <>
             {words.length > 0 && !matches.length && <p className="py-5 text-ink">No agent matches that.</p>}
-            {TYPES.map(type => {
+            {TYPES.filter(type => !sample || type === "pr_quality").map(type => {
               const mine = matches.filter(r => r.agent.type === type);
               if (words.length > 0 && !mine.length) return null;
               const open = words.length > 0 || openType === type;
@@ -196,7 +197,7 @@ export default function AgentsPage() {
         )}
       </div>
 
-      <JobQueue onChange={refresh} onSnapshot={setSnapshot}/>
+      {!sample && <JobQueue onChange={refresh} onSnapshot={setSnapshot}/>}
     </div>
   );
 }
@@ -207,6 +208,7 @@ function AgentRow({ agent, run, result, when, pr, change, state, onOpen, onRun, 
   agent: Agent; run: LastRun | null; result: ReturnType<typeof readRunResult> | null; when: string; pr: number; change: string;
   state: ReturnType<typeof agentState>; onOpen: () => void; onRun: () => void; onDeleted: () => void;
 }) {
+  const { sample } = useSession();
   const opensOnly = agent.type === "scrum" || agent.type === "pr_quality";
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -238,11 +240,11 @@ function AgentRow({ agent, run, result, when, pr, change, state, onOpen, onRun, 
       </div>
       <div className="agent-row-actions">
         <button type="button" onClick={opensOnly ? onOpen : onRun} className="agent-row-action">{opensOnly ? "Open" : "Run now"}</button>
-        <button type="button" onClick={() => { setAsking(!asking); setError(""); }} aria-expanded={asking} aria-label={"Delete " + code} title="Delete" className="icon-button">
+        {!sample && <button type="button" onClick={() => { setAsking(!asking); setError(""); }} aria-expanded={asking} aria-label={"Delete " + code} title="Delete" className="icon-button">
           <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none">
             <path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-        </button>
+        </button>}
       </div>
       {asking && (
         <div className="agent-row-ask">

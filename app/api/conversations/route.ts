@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 async function activeProject() {
-  const {teamId, memberId, projectId} = await getSession();
+  const {teamId, memberId, projectId} = await getSession({ sample: true });
   return teamId && memberId && projectId ? {teamId,memberId,projectId} : null;
 }
 

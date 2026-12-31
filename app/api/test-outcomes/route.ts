@@ -6,7 +6,7 @@ function error(message: string, status: number) {
 }
 
 export async function GET() {
-  const { projectId, memberId } = await getSession();
+  const { projectId, memberId } = await getSession({ sample: true });
   if (!projectId || !memberId) return error("Select a project and member.", 403);
   const rows=await operationReads().outcomes(projectId).catch(databaseError);
   if(rows instanceof Response) return rows;

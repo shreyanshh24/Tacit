@@ -17,7 +17,7 @@ async function loadProject(projectId: number | null): Promise<ProjectRow | undef
 
 /** Connection status for the active project (never returns the token). */
 export async function GET() {
-  const session = await getSession();
+  const session = await getSession({ sample: true });
   const project = await loadProject(session.projectId);
   const isOwner = !!project && project.owner_member_id === session.memberId;
   return NextResponse.json({

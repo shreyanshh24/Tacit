@@ -10,6 +10,7 @@ import RecordBoundary from "@/components/RecordBoundary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useSession } from "@/components/SessionProvider";
 import AgentMemoryPreview from "@/components/AgentMemoryPreview";
 import {
   AgentType,
@@ -52,6 +53,7 @@ interface AgentDetail {
 }
 
 export default function AgentDetailPage() {
+  const { sample } = useSession();
   const params = useParams();
   const router = useRouter();
   const search = useSearchParams();
@@ -278,10 +280,10 @@ export default function AgentDetailPage() {
           <p className="mt-2 text-sm text-muted">
             {[TYPE_LABEL[agent.type], pr > 0 && "#" + pr, describeAgent(agent)].filter(Boolean).join(" · ")}
           </p>
-          {agent.provider && (
+          {agent.provider && !sample && (
             <p className="mt-1 text-xs text-muted">Provider: <b>{agent.provider}</b></p>
           )}
-          {agent.type === "pr_quality" && <p className="mt-1 text-xs text-muted">{TYPE_DESC.pr_quality}</p>}
+          {agent.type === "pr_quality" && !sample && <p className="mt-1 text-xs text-muted">{TYPE_DESC.pr_quality}</p>}
           {agent.type === "pr_security" && (
             <p className="mt-1 text-xs text-info">
               Watching branch{" "}
@@ -297,7 +299,7 @@ export default function AgentDetailPage() {
             </p>
           )}
         </div>
-        {agent.type === "scrum" ? (
+        {sample ? null : agent.type === "scrum" ? (
           <button
             onClick={scan}
             disabled={scanning}
@@ -393,14 +395,14 @@ export default function AgentDetailPage() {
         </div>
       )}
 
-      <div className="mt-10 border-t border-line pt-4">
+      {!sample && <div className="mt-10 border-t border-line pt-4">
         <button
           onClick={deleteAgent}
           className="rounded-full border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12"
         >
           Delete agent
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

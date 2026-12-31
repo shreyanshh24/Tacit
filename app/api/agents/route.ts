@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 /** List agents for the active project, each with its latest run. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getSession({ sample: true });
   if (session.projectId === null) return NextResponse.json({ agents: [] });
   await initScheduler();
   const store=operationReads();

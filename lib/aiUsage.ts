@@ -1,4 +1,5 @@
-import { getSession } from "./session";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { getSession, type Session } from "./session";
 import { operationsDb } from "./workspaceDb";
 
 interface Usage {
@@ -36,10 +37,17 @@ function estimate(provider: string, usage: Usage) {
   }
 }
 
+// Chat writes its answer after the response, when Next.js no longer lets anyone
+// read the cookie. The person who asked is remembered for that work instead.
+const asking = new AsyncLocalStorage<Session>();
+export const askingAs = <T>(session: Session, work: () => T) => asking.run(session, work);
+
 // Capture attribution before the model starts. An account can switch projects
 // during a long generation. Without a verified session, never guess a project.
 export async function usageSession() {
-  try { return await getSession(); } catch { return null; }
+  const known = asking.getStore();
+  if (known) return known;
+  try { return await getSession({ sample: true }); } catch { return null; }
 }
 
 export function startUsage(provider: string, operation: "json" | "stream",

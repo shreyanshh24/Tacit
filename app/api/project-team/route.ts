@@ -1,6 +1,6 @@
 import {randomInt} from "node:crypto";
 import {newCode,readEmail,showCode} from "@/lib/projectAccess";
-import {demoMode,getSession} from "@/lib/session";
+import {demoMode,getSession,inSample} from "@/lib/session";
 import {refuse,reply,signedIn} from "@/lib/teamRequest";
 import {teamDb} from "@/lib/workspaceDb";
 
@@ -11,11 +11,13 @@ const notOwner=()=>refuse("Only the project owner can do this.",403);
 
 /** Everyone in the active project. The owner also gets emails, the code and what is waiting. */
 export async function GET(){
-  const {projectId,memberId}=await getSession();
+  const {projectId,memberId}=await getSession({ sample: true });
   if(!projectId || !memberId) return refuse("Select a project first.",401);
   const demo=await demoMode();
   const owner=await teamDb().manage(projectId,memberId);
-  const people=await teamDb().people(projectId,!!owner);
+  const everyone=await teamDb().people(projectId,!!owner);
+  // People looking at the sample never see each other.
+  const people=await inSample({teamId:null,memberId,projectId})?everyone.filter(p=>p.owner || p.id===memberId):everyone;
   return reply({people,you:memberId,
     owner:owner && !demo?{...owner,code:owner.code && showCode(owner.code)}:null});
 }

@@ -12,7 +12,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const session = await getSession();
+  const session = await getSession({ sample: true });
   if (session.projectId === null) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
