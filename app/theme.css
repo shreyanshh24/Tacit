@@ -1,27 +1,27 @@
 :root {
   color-scheme: light dark;
-  --background: light-dark(#f2f1ef, #151416);
-  --foreground: light-dark(#1c1a1e, #f4f0ea);
-  --ink: light-dark(#454148, #d5d0c9);
-  --ink-muted: light-dark(#625d66, #aaa4a0);
-  --surface: light-dark(#fbfaf9, #1f1d21);
-  --rail: light-dark(#e9e7e4, #100f11);
-  --inset: light-dark(#e8e6e3, #0f0e10);
-  --hover: light-dark(#e3e0dd, #2b282d);
-  --line: light-dark(#d6d2cd, #353238);
-  --line-strong: light-dark(#9a949c, #746e77);
-  --accent: light-dark(#2a566f, #a9cbdc);
-  --accent-hover: light-dark(#173f55, #cfe4ee);
+  --background: light-dark(#d2e3ef, #151416);
+  --foreground: light-dark(#0f2233, #f4f0ea);
+  --ink: light-dark(#2c4256, #d5d0c9);
+  --ink-muted: light-dark(#435a6e, #aaa4a0);
+  --surface: light-dark(#eaf3f9, #1f1d21);
+  --rail: light-dark(#c2d7e6, #100f11);
+  --inset: light-dark(#c5d9e7, #0f0e10);
+  --hover: light-dark(#b7cfe0, #2b282d);
+  --line: light-dark(#aec7d9, #353238);
+  --line-strong: light-dark(#64829a, #746e77);
+  --accent: light-dark(#17527c, #a9cbdc);
+  --accent-hover: light-dark(#0c3a5c, #cfe4ee);
   --accent-ink: light-dark(#ffffff, #121a1f);
-  --accent-soft: light-dark(#dce7ec, #24313a);
-  --accent-line: light-dark(#8fb0c0, #4d6675);
-  --success: light-dark(#27643f, #9ed1b0);
-  --danger: light-dark(#a5331f, #ff9a80);
-  --warning: light-dark(#7a4e08, #ecc27c);
-  --info: light-dark(#2a566f, #a9cbdc);
-  --note: light-dark(#6a4560, #d9b3c6);
-  --field: light-dark(#fcfbfa, #0f0e10);
-  --scrim: light-dark(#151c1452, #0009);
+  --accent-soft: light-dark(#b9d5e8, #24313a);
+  --accent-line: light-dark(#6c9cbd, #4d6675);
+  --success: light-dark(#1a5535, #9ed1b0);
+  --danger: light-dark(#97270f, #ff9a80);
+  --warning: light-dark(#6b4303, #ecc27c);
+  --info: light-dark(#17527c, #a9cbdc);
+  --note: light-dark(#643a5a, #d9b3c6);
+  --field: light-dark(#f5fafd, #0f0e10);
+  --scrim: light-dark(#0f223352, #0009);
 }
 
 :root[data-theme="light"] { color-scheme: light; }

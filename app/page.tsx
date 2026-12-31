@@ -131,7 +131,8 @@ export default function ChatPage() {
       if (!messages.length) return;
       answerAnchorRef.current = null;
     }
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    // The start screen has nothing to follow, so it opens at its heading.
+    scrollRef.current?.scrollTo({ top: messages.length ? scrollRef.current.scrollHeight : 0, behavior: "smooth" });
   }, [messages]);
 
   const loadConversations = useCallback(async () => {
