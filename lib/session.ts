@@ -61,6 +61,8 @@ export async function writeSession(session: Session): Promise<void> {
 export async function clearSession(): Promise<void> {
   const store = await cookies();
   const raw = store.get(SESSION_COOKIE)?.value;
-  if (raw) await liveDb().revoke(hashToken(raw));
+  // This browser is signed out even when the database cannot be reached.
   store.delete(SESSION_COOKIE);
+  if (raw) await liveDb().revoke(hashToken(raw))
+    .catch(() => console.warn("[tacit] signed out here, but the saved session could not be removed"));
 }

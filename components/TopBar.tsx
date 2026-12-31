@@ -5,10 +5,11 @@ import { useState } from "react";
 import { useSession } from "./SessionProvider";
 import RequestsBadge from "./RequestsBadge";
 import ProjectSwitcher from "./ProjectSwitcher";
+import SignOut from "./SignOut";
 import ThemePicker from "./ThemePicker";
 
 export default function TopBar() {
-  const { team, member, project, isOwner, demo, setSession, logout } = useSession();
+  const { team, member, project, isOwner, demo, setSession } = useSession();
   const [menu, setMenu] = useState(false);
 
   const initials = (member?.name ?? "?")
@@ -80,15 +81,7 @@ export default function TopBar() {
                 >
                   Switch project
                 </button>
-                <button
-                  onClick={() => {
-                    setMenu(false);
-                    logout();
-                  }}
-                  className="menu-item text-danger"
-                >
-                  Log out
-                </button>
+                <SignOut className="menu-item text-danger" />
               </div>
             </>
           )}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { liveDb, teamDb } from "@/lib/workspaceDb";
-import { hosted, mayCreateProjects } from "@/lib/hosted";
+import { liveDb } from "@/lib/workspaceDb";
+import { hosted } from "@/lib/hosted";
 import { demoMode, getSession, writeSession, clearSession, resolveSession, Session } from "@/lib/session";
 
 
@@ -8,9 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 async function hydrate(session: Session) {
-  const online = hosted();
-  const home = online && session.memberId ? await teamDb().home(session.memberId) : undefined;
-  return {...await liveDb().hydrate(session),demo:await demoMode(),hosted:online,mayCreate:mayCreateProjects(home?.email)};
+  return {...await liveDb().hydrate(session),demo:await demoMode(),hosted:hosted()};
 }
 
 export async function GET() {

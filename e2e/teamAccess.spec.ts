@@ -32,6 +32,12 @@ test("a teammate signs in, asks to join, is let in and is removed again",async({
   await guest.getByRole("button",{name:"Engineer"}).click();
   await next.click();
   await expect(guest.getByRole("heading",{name:"Open a project"})).toBeVisible();
+
+  // The wrong role is easy to put right.
+  await guest.getByRole("button",{name:"Change name or role"}).click();
+  await guest.getByRole("button",{name:"Designer"}).click();
+  await guest.getByRole("button",{name:"Save"}).click();
+  await expect(guest.getByText(/Asha R, Designer/)).toBeVisible();
   await guest.getByLabel(/Project code/).fill("TACIT-2222-2222");
   await guest.getByRole("button",{name:"Ask to join"}).click();
   await expect(guest.getByText(/No project has that code/)).toBeVisible();
@@ -91,6 +97,19 @@ test("a teammate signs in, asks to join, is let in and is removed again",async({
   await guest.reload();
   await guest.getByRole("button",{name:"Join",exact:true}).click();
   await expect(guest.getByRole("heading",{name:"What does your project remember?"})).toBeVisible();
+
+  // A failed sign-out says so, and a working one ends the session on the server too.
+  await guest.route("**/api/session",route=>route.request().method()==="DELETE"?route.abort():route.fallback());
+  await guest.getByRole("button",{name:/account$/}).click();
+  await guest.getByRole("button",{name:"Sign out"}).click();
+  await expect(guest.getByText(/Could not sign you out/)).toBeVisible();
+  await guest.unroute("**/api/session");
+  await guest.getByRole("button",{name:"Sign out"}).click();
+  await expect(guest.getByRole("heading",{name:"Sign in to Tacit"})).toBeVisible();
+  const old=await browser.newContext({baseURL});
+  await old.addCookies([{name:"tacit_session",value:asha,url:baseURL!}]);
+  expect((await (await old.request.get("/api/session")).json()).member).toBeNull();
+  await old.close();
   await boss.context().close();
   await guest.context().close();
 });

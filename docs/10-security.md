@@ -17,8 +17,9 @@ separate sandbox, scoped credentials, and explicit approval for external writes.
 ## Hosted mode
 
 [Deploying on Vercel](deploy-vercel.md) turns off every agent that runs a local
-program. Only listed people can create projects, and no model is called for
-someone who has not been let into one.
+program. Anyone who signs in can create projects, which use the site's Gemini
+key. Nobody can open a project they do not own until its owner lets them in, and
+a project without its own Jira connection never uses the server's.
 
 ## Posting to GitHub and Jira
 

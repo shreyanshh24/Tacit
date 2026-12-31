@@ -7,11 +7,13 @@ import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
 import OpenProject from "./OpenProject";
 import ProfileForm from "./ProfileForm";
+import SignOut from "./SignOut";
 import ThemePicker from "./ThemePicker";
 import { useSession, Team, Member, Project } from "./SessionProvider";
 
 export default function LoginGate({ children }: { children: React.ReactNode }) {
-  const { loading, team, member, project, setSession, refresh, demo, logout } = useSession();
+  const { loading, team, member, project, setSession, refresh, demo } = useSession();
+  const [editing, setEditing] = useState(false);
 
   if (loading) {
     return <Splash label="Loading Tacit…" />;
@@ -54,7 +56,16 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     return (
       <AuthShell title="Welcome to Tacit" subtitle="Tell your team who you are. You can change this later.">
         <ProfileForm name={member.name} action="Continue" onSaved={refresh} />
-        <button className="mt-6 text-xs text-muted underline" onClick={logout}>Sign out</button>
+        <div className="mt-6"><SignOut className="text-xs text-muted underline" /></div>
+      </AuthShell>
+    );
+  }
+
+  if (!project && !demo && editing) {
+    return (
+      <AuthShell title="Your name and role" subtitle="Your team sees these. Your role is a label and does not change what you can open.">
+        <ProfileForm name={member.name} job={member.job} action="Save" onCancel={() => setEditing(false)}
+          onSaved={async () => { await refresh(); setEditing(false); }} />
       </AuthShell>
     );
   }
@@ -63,9 +74,10 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     return (
       <AuthShell title="Open a project" subtitle="A project holds what one team has decided. Join your team's, or start one and invite them.">
         <OpenProject key={member.id} />
-        <div className="mt-8 flex items-center justify-between gap-3 text-sm text-muted">
-          <span className="truncate">{member.email}</span>
-          <button className="shrink-0 underline" onClick={logout}>Sign out</button>
+        <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
+          <span className="basis-full truncate">{member.name}, {member.job} · {member.email}</span>
+          <button className="underline" onClick={() => setEditing(true)}>Change name or role</button>
+          <SignOut className="underline" />
         </div>
       </AuthShell>
     );

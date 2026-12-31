@@ -33,15 +33,11 @@ function run(id:number,pending:object){
   db.prepare("INSERT INTO agent_runs(id,agent_id,status,log,result,github_repo) VALUES(?,1,'done','',?,'acme/app')").run(id,JSON.stringify({summary:"ok",pending}));
 }
 
-test("only listed people can create projects on a public site",async t=>{
-  const {mayCreateProjects}=await import("../lib/hosted");
-  assert.equal(mayCreateProjects("anyone@example.com"),true);
-  hostedEnv(t,{TACIT_ALLOWED_EMAILS:"Boss@Example.com, two@example.com"});
-  assert.equal(mayCreateProjects("boss@example.com"),true);
-  assert.equal(mayCreateProjects("TWO@example.com"),true);
-  for(const email of ["stranger@example.com","boss@example.com.evil.com","",null,undefined]) assert.equal(mayCreateProjects(email),false);
-  process.env.TACIT_ALLOWED_EMAILS="";
-  assert.equal(mayCreateProjects("boss@example.com"),false,"an empty list lets nobody create");
+test("a public site never lends its own Jira login to a project",async t=>{
+  const {fetchJiraIssueList}=await import("../lib/jira");
+  hostedEnv(t,{JIRA_BASE_URL:"https://owner.atlassian.net",JIRA_EMAIL:"owner@example.com",JIRA_API_TOKEN:"secret"});
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("must not be called");});
+  await assert.rejects(fetchJiraIssueList("project = X"),/Jira is not connected/);
 });
 
 test("a cloud database always uses checked encryption",async t=>{

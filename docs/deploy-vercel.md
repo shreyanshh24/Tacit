@@ -28,7 +28,6 @@ After the first setup, every `git push origin v2` updates the site by itself.
    | Name | Value |
    | --- | --- |
    | `TACIT_DB_MODE` | `hosted` |
-   | `TACIT_ALLOWED_EMAILS` | Your Google email. Only people listed here can create projects. Separate several with commas. |
    | `GOOGLE_CLIENT_ID` | Copy from `.env.local` |
    | `GOOGLE_API_KEY` | Copy from `.env.local` |
    | `LLM_PROVIDER` | `gemini` |
@@ -90,8 +89,8 @@ A GitHub App can have more than one callback address, so your PC keeps working.
 - One request can run for five minutes. Very large imports may need to be split.
 - Gemini's free limits apply to everyone together.
 - Neon's free plan keeps only a short history. Export anything you cannot lose.
-- Anyone with a Google account can sign in. They see nothing and cannot use
-  Gemini until a project owner lets them in.
+- Anyone with a Google account can sign in, create projects and use your Gemini
+  limits. They cannot see a project until its owner lets them in.
 
 ## If something breaks
 
@@ -102,7 +101,6 @@ A GitHub App can have more than one callback address, so your PC keeps working.
 | Build says `Set TACIT_DB_MODE=hosted first` | Add that variable, then redeploy |
 | Build says the database is missing tables | The setup was cut short. Use a new, empty Neon database |
 | Google shows an origin error | Check step 5. The link must match exactly |
-| "Ask the owner of a project for its code" | Add your email to `TACIT_ALLOWED_EMAILS`, then redeploy |
 
 ## How hosted mode works
 
