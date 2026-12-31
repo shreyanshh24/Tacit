@@ -66,12 +66,14 @@ mock.module("../lib/gemini",{namedExports:{
 beforeEach(()=>{
   delete process.env.AGENT_PROVIDER;
   delete process.env.TACIT_TRUSTED_PR;
+  delete process.env.TACIT_QUALITY_RUNTIME;
   checkout="";cliCalls=0;reviewPrompts.length=0;
   posts.length=inputs.length=0; current=metadata;changed=false;
   answer={summary:"Explains setup.",suggestions:["Clarify the expected result."],verification:"Read the steps."};
   diff="diff --git a/intro.md b/intro.md\n+Example note";
 });
 function localReview(){
+    process.env.TACIT_QUALITY_RUNTIME="local";
   process.env.AGENT_PROVIDER="antigravity";
   process.env.TACIT_TRUSTED_PR="org/docs@"+metadata.head.sha;
   answer={summary:"Inspect the fee.",suggestions:[],verification:"Check zero.",testFiles:["fee.test.cjs"]};

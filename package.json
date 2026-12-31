@@ -28,6 +28,7 @@
     "test:pgvector:snapshot": "node --import tsx e2e/vectorSnapshot.mjs",
     "test:pgvector:sync": "node --import tsx e2e/vectorSync.mjs",
     "test:queue": "node --import tsx e2e/agentQueue.mjs",
+    "test:sandbox": "node --import tsx e2e/qualitySandbox.mjs",
     "pg:queue": "node --import tsx scripts/install-queue.ts",
     "pg:team": "node --import tsx scripts/install-team.ts",
     "bench:pgvector:chat": "node --import tsx e2e/run.mjs --vector-chat",

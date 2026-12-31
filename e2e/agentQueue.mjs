@@ -3,6 +3,7 @@ import {createRequire} from "node:module";
 import {randomBytes} from "node:crypto";
 import {Pool} from "pg";
 import {startPostgres} from "./postgres.mjs";
+import {verifyCrash} from "./sandboxCrash.mjs";
 const require=createRequire(import.meta.url);
 const {agentQueue}=require("../lib/agents/queue.ts");
 const {pinned}=require("../lib/postgresPrimary.ts");
@@ -125,4 +126,5 @@ try{
   assert.equal((await queue.monitor(1)).stale,1);
   console.log("Cancellation, snapshot privacy, bounded retries and stale heartbeat detection passed");
   console.log("Queue isolation, concurrency, FIFO ordering, lease fencing, recovery and retry limits passed");
+  if(process.argv.includes("--sandbox-crash")) await verifyCrash({config,queue,ops,expire});
 }finally{try{await db.end();}finally{await server.stop();}}

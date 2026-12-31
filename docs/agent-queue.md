@@ -42,6 +42,18 @@ Manual means a direct submission, Scheduled means cron, Manual · Folder scan me
 
 PostgreSQL workers check CLI account status before repository validation and checkout. Antigravity uses its usage command and Claude uses its authentication status command. A successful check does not guarantee quota or model access. Gemini PR Quality checks for a configured API key. Restart the worker after changing provider configuration. PR Security uses the configured AGENT_PROVIDER and its account is checked the same way.
 
+## Phase 3.5A/B — isolated PR Quality tests
+
+Docker is the default for PR Quality test execution as of Phase 3.5E. Pull the pinned image below and restart the worker. The existing trusted revision check still applies. Run `npm run test:sandbox` with Docker running to verify isolation using synthetic fixtures.
+
+~~~sh
+docker pull node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+~~~
+
+Docker mode copies regular JS and TS source files and the root package manifest into disposable memory. It skips hidden paths, node_modules and symlinks. Only files in that snapshot are available. It allows up to five tests, 3,000 files and 16 MiB of input. Dependency-free Node tests skip installation. Missing Docker, a missing image or unsupported dependencies stop the operation without local fallback. Use `TACIT_QUALITY_RUNTIME=local` to explicitly restore the original execution mode.
+
+The test container has no external network or host mounts. It runs as UID 1000 with a read-only root filesystem, limited temporary storage, 512 MiB of memory, one CPU, a 64-process limit and a 90-second client timeout. Windows uses Docker through Ubuntu WSL. Output remains untrusted. Source files can contain embedded secrets. Checkout, model calls and the other agents remain outside this boundary. Keep the trusted-commit restriction in place.
+
 ## Inspection
 
 Read this query in DBeaver using an authorized local admin connection. It avoids exposing run payloads or lease tokens.
@@ -55,3 +67,28 @@ ORDER BY j.run_id;
 ~~~
 
 An empty result is normal after the worker drains the queue. For rollback stop submissions and let outstanding work finish before switching application versions. Keep the table in place. Older builds do not process queued work.
+
+For dependencies, provide a single npm project with a matching v2/v3 package-lock.json (8 MiB maximum), standard dependency ranges and public registry.npmjs.org tarballs with SHA-512 integrity. Private registries, Git/file dependencies, aliases and workspaces are unsupported. No project .npmrc or host credentials are copied. Package names and versions are visible to the registry.
+
+A separate offline Docker container gets dependency metadata and verified tarballs and runs npm ci with lifecycle scripts disabled. Only a compressed node_modules archive (32 MiB maximum) passes through worker memory into the offline test container. Both stages use disposable storage (256 MiB work, 96 MiB temp) and each has a 90-second timeout. Packages needing install scripts or native executables on the noexec filesystem may fail.
+
+Declaring Jest in dependencies or devDependencies selects the installed Jest CLI with JSON reporting, in-band execution and exact test paths. Otherwise Tacit uses Node TAP. Missing or incomplete reports are errors. The sandbox check generates a temporary npm lock for Jest 29.7.0 and requires public npm access. It checks mixed and passing results and verifies no host node_modules was created.
+
+## Phase 3.5D — Docker failure recovery
+
+Run `npm run test:sandbox` on a Docker host using cgroup v2 with no other Tacit sandbox jobs starting during the check. The check compares container names before and after failures. It uses disposable files and needs no database, worker or GitHub access.
+
+- A broken shipping threshold should return a named failed assertion and preserve the checkout.
+- A corrupted Jest checksum should stop installation. Restoring the original lock should allow Jest to run.
+- Excess output (4,000,000 bytes per test stream) or a timeout should stop the job and trigger removal of its named container. The worker reports a warning if Docker cannot confirm cleanup.
+- The test reads CPU, process, memory and swap controls, checks no-new-privileges and deliberately fills only the container's 96 MiB temporary filesystem. It does not stress the host with process or memory exhaustion.
+
+The optional worker setting `TACIT_SANDBOX_TIMEOUT_MS` accepts whole milliseconds from 1 through 90000, defaulting to 90000. Each install and test stage gets its own deadline. Cleanup can take up to ten additional seconds. The 512 MiB memory limit includes no extra swap allowance. Retain the trusted commit check.
+
+## Phase 3.5E — Offline installation and worker recovery
+
+The worker validates all lock entries before fetching public HTTPS tarballs from registry.npmjs.org. It omits credentials, rejects redirects and verifies SHA-512 before sending bytes to Docker. Downloads share the install deadline and are limited to six concurrent requests, 1,000 unique URL/checksum pairs and 24 MiB total compressed packages per run. This includes optional and platform-specific packages. There is no persistent cache. Both containers use `--network=none`. Explicit local mode bypasses these protections.
+
+Each container runs an independent deadline timer as PID 1. If the worker disappears, expiry stops the container and Docker removes it. A running job whose lease expires is marked failed. Inspect external actions before retrying to avoid duplicate comments.
+
+Run `npm run test:queue -- --sandbox-crash` separately from the sandbox suite. It kills a disposable worker during a slow test, advances lease expiry in a temporary PostgreSQL database and checks recovery with a replacement worker. It assumes a healthy Docker daemon. It does not simulate machine loss or clean host checkout directories left by a sudden process exit.

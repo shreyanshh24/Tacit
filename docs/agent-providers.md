@@ -20,23 +20,25 @@ provider is Claude. Neither path automatically approves or merges a PR.
 
 To run tests, inspect the PR and its dependencies first. Get the head commit
 with `gh pr view 9 --repo owner/repo --json headRefOid --jq .headRefOid`.
-Replace both placeholders in `.env.local` and restart with `npm run dev`.
+Replace both placeholders in `.env.local` and restart the PostgreSQL worker
+with `npm run worker` (or the web server for SQLite). Pull the pinned Docker
+image listed in [agent-queue.md](agent-queue.md) first.
 
 ```dotenv
 AGENT_PROVIDER=antigravity
 TACIT_TRUSTED_PR=owner/repo@FULL_40_CHARACTER_HEAD_SHA
 ```
 
-This server-wide setting enables local execution for that repository and
+This process-wide setting enables test execution for that repository and
 revision until removed. A new commit or missing setting gives a diff-only
-review. The test process runs as your OS user outside the CLI sandbox.
-Only enable it for trusted code. An environment filter cannot prevent file
-or network access. Legacy private repositories also need working Git credentials.
+review. Installation and tests default to separate offline Docker containers.
+Only enable this for trusted code. Checkout, package downloads and the model
+still run outside Docker. Legacy private repositories also need working Git credentials.
 
 Tacit fetches the GitHub PR head into a new directory and checks its SHA.
 Antigravity selects up to five existing JS/TS test or spec files from up to 500
 candidate paths. Tacit uses Node's test runner or a root Jest dependency.
-Projects with dependencies require npm and a package-lock.json. Installation
+Projects with dependencies require a supported public npm package-lock.json. Installation
 uses npm ci with lifecycle scripts disabled. Native builds, other runners and
 custom setup steps may require further support. Missing reports and setup
 errors stop publication. No selection is explicitly labeled as untested.

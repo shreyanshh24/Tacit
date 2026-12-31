@@ -94,3 +94,20 @@ test("PR Quality opens the details page without advertising an automatic run", t
   assert.match(markup, />Open<\/button>/);
   assert.doesNotMatch(markup, />Run now<\/button>/);
 });
+
+test("History follows the live PR Quality status for only the selected run", t => {
+  const nav = require.cache[require.resolve("next/navigation")]!;
+  nav.exports = { ...navigation, useParams: () => ({ id: "7" }), useRouter: () => ({}),
+    useSearchParams: () => new URLSearchParams() };
+  t.after(() => { nav.exports = navigation; });
+  const state = [{id:7, type:"pr_quality", name:"PR Quality", config:{}},
+    [{id:18,status:"queued"}, {id:17,status:"done"}], 18, {id:18,status:"running",log:""}];
+  t.mock.method(hooks, "useState", (initial: unknown) => [state.shift() ?? initial, () => {}]);
+  t.mock.method(hooks, "useRef", (current: unknown) => ({ current }));
+  t.mock.method(hooks, "useEffect", () => {});
+  t.mock.method(hooks, "useCallback", (fn: unknown) => fn);
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const markup = renderToStaticMarkup(require("../app/agents/[id]/page").default());
+  const history = markup.split("History</h2>")[1].replace(/<[^>]*>/g, "");
+  assert.match(history, /#18running#17done/);
+});

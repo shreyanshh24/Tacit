@@ -376,7 +376,7 @@ export default function AgentDetailPage() {
                 className="run-row"
               >
                 <span className="text-muted">#{r.id}</span>
-                <StatusBadge status={r.status} />
+                <StatusBadge status={r.id === activeRunId && run?.id === r.id ? run.status : r.status} />
                 {r.trigger && <span className="text-muted">{r.trigger}</span>}
                 <span className="ml-auto text-muted">
                   {r.jira_ref ? r.jira_ref : r.pr_ref ? `PR #${r.pr_ref}` : ""}
