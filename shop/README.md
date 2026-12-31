@@ -1,6 +1,6 @@
 # Shop
 
-Small example code used to try out PR reviews.
+Example code used to try out PR reviews.
 
 ## Running
 
