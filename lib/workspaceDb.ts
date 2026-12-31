@@ -118,6 +118,8 @@ export function decisionDb(){
     warnings:compare(local.warnings,(...args)=>remote().warnings(...args)),
     links:compare(local.links,(...args)=>remote().links(...args)),
     successors:compare(local.successors,(...args)=>remote().successors(...args)),
+    tips:compare(local.tips,(...args)=>remote().tips(...args)),
+    current:compare(local.current,(...args)=>remote().current(...args)),
     memory,
   };
 }

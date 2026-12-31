@@ -66,6 +66,7 @@ used to publish each review.
 Daily Scrum and Ticket Tester share the Claude Code and Antigravity adapters.
 PR Quality supports Antigravity test selection and local execution for a trusted
 revision. PR Security runs on Claude Code or Antigravity via `AGENT_PROVIDER`. See [provider limits](agent-providers.md).
+PR Quality also [checks changes against saved decisions](pr-decision-check.md).
 
 The isolated Ticket Tester browser runs produced eight passes and then seven
 passes plus one failure after a deliberate boundary change. Independent Jest

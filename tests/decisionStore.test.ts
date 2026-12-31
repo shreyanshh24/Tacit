@@ -41,6 +41,9 @@ test("both stores preserve history, inherited ticket links and version-specific 
     const local=sqliteDecisions(db),remote=postgresDecisions(pg,work=>pg.transaction(work));
     for(const store of [local,remote]){
       assert.deepEqual((await store.history(p)).map(d=>d.id),[3,1]);
+      // Tips can include a flagged record. Reading it back applies the source rules.
+      assert.deepEqual((await store.tips(p)).map(d=>d.id),[3,1]);
+      assert.deepEqual((await store.current(p,[3,2,1])).map(m=>m.entry.id),[1]);
       assert.equal((await store.revise(p,1,{id:1,replacementId:2,reason:"foreign"})).status,404);
       assert.equal((await store.revise(p,1,{id:3,text:"Unsafe",reason:"blocked"})).status,409);
       assert.equal((await store.revise(p,2,{id:1,text:"Unsafe",reason:"foreign"})).status,403);
@@ -58,6 +61,8 @@ test("both stores preserve history, inherited ticket links and version-specific 
       assert.equal((await store.resolve(p,input)).status,200);
       assert.equal((await store.warnings(p)).get(id)?.[0].resolution?.reviewedBy,"Alex");
       const third=await store.revise(p,1,{...change,id,text:"Third"});
+      assert.deepEqual((await store.tips(p)).map(d=>d.decision).sort(),["Third","Unsafe"]);
+      assert.deepEqual((await store.current(p,[1,id,third.decisionId!])).map(m=>m.entry.decision),["Third"]);
       assert.equal(third.version,3);
       const matches=await store.memory(p,["PAY-2"]);
       assert.deepEqual(matches.map(m=>[m.entry.id,m.relatedVia?.to]),[[third.decisionId,"PAY-1"]]);

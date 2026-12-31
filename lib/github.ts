@@ -174,7 +174,7 @@ export async function listBranches(repo: string): Promise<string[]> {
 
 /** Read both commit IDs to detect changes during a review. */
 export async function qualityPR(number: number, repo: string): Promise<{
-  number: number; state: string; head: {sha:string}; base: {sha:string};
+  number: number; state: string; title?: string; head: {sha:string; ref?:string}; base: {sha:string};
 }> {
   return JSON.parse(await run("gh", ["api", `repos/${repo}/pulls/${number}`], {timeoutMs:15000}));
 }

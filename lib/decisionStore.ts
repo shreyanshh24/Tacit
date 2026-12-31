@@ -3,7 +3,7 @@ import type {DecisionRow} from "./db";
 import {id,type PgExecutor} from "./database";
 import {requireProjectId,type ProjectId} from "./projectScope";
 import {postgresDriver,sqliteDriver,sql,type Transaction} from "./sqlDriver";
-import {revisionSteps,type Change} from "./decisionVersions";
+import {eligible,revisionSteps,type Change} from "./decisionVersions";
 import {warningQuery,groupWarnings,resolutionSteps,type ResolveInput} from "./assumptionChanges";
 
 import {linkSteps,type LinkedTicket} from "./jiraLinks";
@@ -26,8 +26,35 @@ function decisions({query,run}:ReturnType<typeof postgresDriver>,db?:Database){
     requireProjectId(project);
     return db?findScrumDecisionMemory(db,project,keys):graphMemory(query,project,keys);
   }
+  // Tips of every version chain, newest first. Text only: callers rank these and
+  // must read the winners through current(), which applies source review rules.
+  async function tips(project:ProjectId){
+    return await query(sql(`SELECT d.id,d.title,d.decision FROM @.decisions d
+      WHERE d.project_id=? AND NULLIF(trim(d.decision),'') IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM @.decision_versions n WHERE n.project_id=d.project_id AND n.previous_id=d.id)
+      ORDER BY d.ts DESC NULLS LAST,d.id DESC LIMIT 1000`,requireProjectId(project))) as unknown as {id:number;title:string|null;decision:string}[];
+  }
+  /** Load decisions by ID in the given order, dropping replaced, foreign or flagged ones. */
+  async function current(project:ProjectId,ids:readonly number[]){
+    requireProjectId(project);
+    const matches:Match[]=[];
+    for(const key of ids){
+      const [row]=await query(sql(`SELECT d.* FROM @.decisions d WHERE d.project_id=? AND d.id=?
+        AND NOT EXISTS(SELECT 1 FROM @.decision_versions n WHERE n.project_id=d.project_id AND n.previous_id=d.id)`,project,id(key)));
+      if(!row) continue;
+      const steps=eligible(project,row,pg);
+      let step=steps.next();
+      while(!step.done) step=steps.next(await query(step.value));
+      if(!step.value) continue;
+      const decision=String(row.decision);
+      matches.push({ticketKeys:[],entry:{id:id(row.id),href:"/decisions?decision="+id(row.id),
+        title:String(row.title||"Untitled decision"),decision:decision.length>500?decision.slice(0,497)+"…":decision,
+        outcome:row.outcome as string|null,savedAt:row.ts as string|null}});
+    }
+    return matches;
+  }
   return {
-    memory,
+    memory,tips,current,
     async successors(project:ProjectId,ids:readonly number[]){
       requireProjectId(project);
       return db?supersededSourceMap(db,project,ids):graphSuccessors(query,project,ids);

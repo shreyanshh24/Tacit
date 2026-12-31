@@ -22,6 +22,8 @@ import path from "path";
 import { repositoryForProject } from "../projectRepository";
 import { inProject } from "../githubAccount";
 import { reviewQuality } from "./prQuality";
+import { diffQueries, rankDecisions, MAX_SIMILAR, MIN_SCORE } from "./prDecisions";
+import { embed } from "../embeddings";
 import { jiraComment, fetchJiraIssues } from "../jira";
 import {
   latestTranscript,
@@ -386,6 +388,28 @@ async function loadDecisionContext(agent: AgentRow, keys: string[], log: RunLogg
   return decisions;
 }
 
+/** Decisions named by ticket first, then the closest ones by meaning. */
+async function loadPRDecisions(agent: AgentRow, pr: {title: string; branch: string; diff: string}, log: RunLogger) {
+  // Ticket keys come from the title and branch only. Diff text cannot name a ticket.
+  const named = await loadDecisionContext(agent, extractScrumTickets(`${pr.title}\n${pr.branch}`), log);
+  if (agent.project_id == null) return named;
+  const project = requireProjectId(agent.project_id);
+  const seen = new Set(named.map(m => m.entry.id));
+  const tips = (await decisionDb().tips(project)).filter(d => !seen.has(d.id));
+  if (!tips.length) return named;
+  let ranked;
+  try {
+    ranked = await rankDecisions(tips, diffQueries(pr.title, pr.diff), embed);
+  } catch {
+    log.line("Could not compare the diff with saved decisions. Only decisions linked by ticket were checked.");
+    return named;
+  }
+  const close = ranked.filter(r => r.score >= MIN_SCORE).slice(0, MAX_SIMILAR);
+  const similar = await decisionDb().current(project, close.map(r => r.id));
+  if (similar.length) log.line(`Found ${similar.length} possibly related decision(s) from the diff.`);
+  return [...named, ...similar];
+}
+
 async function execute(
   agent: AgentRow,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -602,18 +626,10 @@ async function executeInRepository(
     }
 
     case "pr_quality": {
-      // Decision-aware review: derive ticket keys from the selected PR (title and
-      // head branch only, never the diff), exactly like PR Security, and load the
-      // project's current decisions so the reviewer can flag contradictions.
-      // TACIT_PR_QUALITY_DECISIONS=off is a live kill switch; with no matching
-      // decisions the review is unchanged.
-      let savedDecisions: Awaited<ReturnType<typeof loadDecisionContext>> = [];
-      const prNumber = Number(config.prNumber) || 0;
-      if (prNumber && (process.env.TACIT_PR_QUALITY_DECISIONS ?? "on").toLowerCase() !== "off") {
-        const pr = (await listOpenPRs(repo)).find(p => p.number === prNumber);
-        if (pr) savedDecisions = await loadDecisionContext(agent, extractScrumTickets(`${pr.title}\n${pr.headRefName}`), log);
-      }
-      return reviewQuality(repo, config, message => log.phase(message), checkpoint, savedDecisions);
+      // Set TACIT_PR_QUALITY_DECISIONS=off and restart the worker to disable this.
+      const enabled = (process.env.TACIT_PR_QUALITY_DECISIONS ?? "on").toLowerCase() !== "off";
+      return reviewQuality(repo, config, message => log.phase(message), checkpoint,
+        enabled ? pr => loadPRDecisions(agent, pr, log) : undefined);
     }
     case "pr_security": {
       const baseBranch = String(

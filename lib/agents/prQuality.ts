@@ -24,6 +24,21 @@ function line(value: unknown): string {
     .replace(/[\\*`_\[\]~|#]/g, "\\$&");
 }
 
+type Decisions = Parameters<typeof qualityDecisionContext>[0];
+
+/** Accept only conflicts that point at a decision the reviewer was actually given. */
+function readConflicts(value: unknown, decisions: Decisions) {
+  if (!decisions.length) return [];
+  if (!Array.isArray(value) || value.length > decisions.length) throw new Error("Invalid quality review.");
+  const seen = new Set<number>();
+  return value.map(item => {
+    const match = decisions.find(d => d.entry.id === item?.decisionId);
+    if (!match || seen.has(match.entry.id)) throw new Error("Invalid quality review.");
+    seen.add(match.entry.id);
+    return {decisionId:match.entry.id,title:match.entry.title,explanation:line(item.explanation)};
+  });
+}
+
 async function askAntigravity(task: string, data: object) {
   const dir = mkdtempSync(join(tmpdir(),"tacit-review-"));
   try {
@@ -38,9 +53,24 @@ async function askAntigravity(task: string, data: object) {
   }
 }
 
+/** Ask the configured model for a review and validate every field. Posts nothing. */
+export async function reviewDiff({diff,tests,saved=[],local}: {diff:string; tests?:object; saved?:Decisions; local:boolean}) {
+  const { guidance, decisions } = qualityDecisionContext(saved);
+  const extra = decisions.length ? {decisions} : {};
+  const review = local ? await askAntigravity(instructions +
+    "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass." + guidance,
+    {diff,tests:tests ?? null,...extra}) : await generateJSON(JSON.stringify({diff,...extra}), instructions + guidance).catch(() => {
+    throw new Error("Gemini review failed. Check GOOGLE_API_KEY, model and quota.");
+  });
+  if (!Array.isArray(review?.suggestions) || review.suggestions.length > 3)
+    throw new Error("Invalid quality review.");
+  return {summary:line(review.summary),verification:line(review.verification),
+    suggestions:review.suggestions.map(line) as string[],conflicts:readConflicts(review.conflicts,saved)};
+}
+
 export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number}, phase: (message:string)=>void,
   checkpoint:()=>Promise<void>=async()=>{},
-  savedDecisions: Parameters<typeof qualityDecisionContext>[0] = []) {
+  loadDecisions:(pr:{title:string;branch:string;diff:string})=>Promise<Decisions>=async()=>[]) {
   const number = config.prNumber;
   if (config.repo !== repo || !number || !Number.isSafeInteger(number) || number < 1)
     throw new Error("Select a pull request from the current repository.");
@@ -48,7 +78,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     const pr = await qualityPR(n,repo);
     if (pr.number !== n || pr.state !== "open" || !pr.head?.sha || !pr.base?.sha)
       throw new Error("Select an open pull request.");
-    return {head:pr.head.sha,base:pr.base.sha};
+    return {head:pr.head.sha,base:pr.base.sha,title:pr.title ?? "",branch:pr.head.ref ?? ""};
   }
   phase(`Reading PR #${number} from ${repo}`);
   const start = await revision(number);
@@ -60,13 +90,13 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     throw new Error("AGENT_PROVIDER must be claude or antigravity");
   const local = configured === "antigravity";
   const provider = local ? "Antigravity" : "Gemini";
-  const { guidance, decisions } = qualityDecisionContext(savedDecisions);
   const trusted = local && process.env.TACIT_TRUSTED_PR === repo+"@"+start.head;
   const checkRevision = async () => {
     const latest = await revision(number);
     if (latest.head !== start.head || latest.base !== start.base)
       throw new Error("Pull request changed during review. Run again.");
   };
+  const saved = await loadDecisions({title:start.title,branch:start.branch,diff});
   await checkpoint();
   if (trusted) phase("Checking out trusted revision "+start.head);
   const cwd = trusted ? await prepareQualityWorkdir(number,repo,start.head) : undefined;
@@ -91,16 +121,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     }
     await checkpoint();
     phase("Reviewing the diff with "+provider);
-    const review = local ? await askAntigravity(instructions +
-      "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass." + guidance,
-      decisions.length ? {diff,tests:tests ?? null,decisions} : {diff,tests:tests ?? null}) : await generateJSON(JSON.stringify(decisions.length ? {diff,decisions} : {diff}), instructions + guidance).catch(() => {
-      throw new Error("Gemini review failed. Check GOOGLE_API_KEY, model and quota.");
-    });
-    const summary = line(review?.summary);
-    const verification = line(review?.verification);
-    if (!Array.isArray(review.suggestions) || review.suggestions.length > 3)
-      throw new Error("Invalid quality review.");
-    const suggestions: string[] = review.suggestions.map(line);
+    const {summary,verification,suggestions,conflicts} = await reviewDiff({diff,tests,saved,local});
     const evidence = tests
       ? `**Local tests · ${tests.runner}** — ${tests.passed} passed, ${tests.failed} failed\n` +
         tests.files.map(f=>"- `"+f+"`").join("\n")
@@ -109,6 +130,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     const comment = [
       "## Tacit · PR Quality Review",
       summary,
+      ...(conflicts.length ? ["**Conflicts with project decisions**\n" + conflicts.map(c => "- "+c.explanation).join("\n")] : []),
       "**Suggestions**\n" + (suggestions.length ? suggestions.map(s => "- "+s).join("\n") : "No changes suggested."),
       "**Suggested verification**\n"+verification,
       evidence,
@@ -118,7 +140,8 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     phase(`Posting the quality review to PR #${number}`);
     await checkpoint();
     await prComment(number,comment,repo);
-    return {result:{summary,comment,head:start.head,provider,tests},jira_ref:null,pr_ref:String(number)};
+    return {result:{summary,comment,head:start.head,provider,tests,
+      ...(saved.length ? {decisionsChecked:saved.length,conflicts} : {})},jira_ref:null,pr_ref:String(number)};
   } finally {
     if (cwd) cleanupWorkdir(cwd);
   }

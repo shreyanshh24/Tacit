@@ -48,6 +48,8 @@ export interface RunResult {
   decisionsRecorded?: number;
   decisionsProposed?: number;
   testOutcomeProposed?: boolean;
+  decisionsChecked?: number;
+  conflicts?: { decisionId?: number; title?: string; explanation?: string }[];
 }
 
 export function readRunResult(value: unknown) {
@@ -63,6 +65,10 @@ export function readRunResult(value: unknown) {
     decisionsProposed: read.count(r.decisionsProposed),
     testOutcomeProposed: r.testOutcomeProposed === true,
     tests: r.tests,
+    decisionsChecked: read.count(r.decisionsChecked),
+    conflicts: r.conflicts == null ? undefined : read.rows(r.conflicts).map(c => ({
+      decisionId: read.count(c.decisionId), title: read.text(c.title), explanation: read.text(c.explanation),
+    })),
     findings: r.findings == null ? undefined : read.rows(r.findings).map(f => ({
       title: read.text(f.title), severity: read.text(f.severity),
       location: read.text(f.location), detail: read.text(f.detail),
@@ -419,6 +425,23 @@ export function ResultView({
 
       {res.incomplete && <p className="text-xs text-warning">Some result details are unavailable.</p>}
       {res.summary && <p className="text-[13px] text-foreground">{res.summary}</p>}
+      {res.conflicts && res.conflicts.length > 0 ? (
+        <section aria-label="Conflicts with project decisions" className="space-y-1.5 text-[12px] text-ink">
+          <h3 className="font-semibold text-danger">Conflicts with project decisions</h3>
+          <ul className="space-y-1.5">
+            {res.conflicts.map((c, i) => (
+              <li key={i}>
+                <a className="text-accent underline" href={`/decisions?decision=${c.decisionId}`}>{c.title}</a>
+                {c.explanation ? <> — {c.explanation}</> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : res.decisionsChecked ? (
+        <p className="text-[12px] text-muted">
+          No conflicts found with {res.decisionsChecked} related decision{res.decisionsChecked === 1 ? "" : "s"}.
+        </p>
+      ) : null}
       <TestEvidence tests={res.tests} />
       {res.error && <p className="text-[12px] text-danger">⚠ {res.error}</p>}
 
