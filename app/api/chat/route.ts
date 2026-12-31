@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { hosted } from "@/lib/hosted";
 import { getSession } from "@/lib/session";
 import { friendlyError } from "@/lib/llm";
 import { startChatTurn } from "@/lib/chatRunner";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
         !(await liveDb().owns(session,conversationId)))) {
       return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
     }
-    const started = await startChatTurn({
+    const { done, ...started } = await startChatTurn({
       conversationId,
       message,
       forcedMode: body?.mode,
@@ -37,6 +38,8 @@ export async function POST(req: Request) {
       jiraKey: body?.jiraKey ?? null,
       session,
     });
+    // A hosted server may stop after responding, so ask it to wait for the answer.
+    if (hosted()) after(() => done);
     return NextResponse.json(started);
   } catch (e) {
     console.error(e);

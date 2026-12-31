@@ -3,7 +3,7 @@
 import Chevron from "./Chevron";
 import Prose from "./Prose";
 import { displayReader } from "@/lib/displayReader";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type AgentType = "scrum" | "tester" | "pr_security" | "pr_quality";
 
@@ -54,12 +54,17 @@ export interface RunResult {
   heldSuggestions?: string[];
   conflicts?: { decisionId?: number; title?: string; explanation?: string; code?: string }[];
   title?: string;
+  pending?: { kind?: string; pr?: number; items?: { key?: string }[] };
 }
 
 export function readRunResult(value: unknown) {
   const read = displayReader();
   const r = read.record(value) ?? {};
+  const waiting = r.pending == null ? null : read.record(r.pending);
   const result = {
+    pending: !waiting ? undefined : waiting.kind === "jira"
+      ? { place: "Jira", label: read.rows(waiting.items).map(i => read.text(i.key)).join(", ") }
+      : { place: "GitHub", label: "pull request " + read.count(waiting.pr) },
     title: read.text(r.title),
     summary: read.text(r.summary),
     comment: read.text(r.comment),
@@ -411,11 +416,32 @@ function Issue({ title, severity, open, children }: { title?: string; severity?:
   );
 }
 
+/** Nothing leaves Tacit until someone has read it. */
+function PostBox({ place, label, onPost }: { place: string; label: string; onPost: () => Promise<string | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <div className="border-y border-line py-4" aria-label="Not posted yet" role="group">
+      <p className="text-foreground">Not posted yet. Read it below, then post it to {label}.</p>
+      <button type="button" className="button-main mt-3" disabled={busy} onClick={async () => {
+        setBusy(true);
+        setError("");
+        const failed = await onPost();
+        setBusy(false);
+        if (failed) setError(failed);
+      }}>{busy ? "Posting…" : "Post to " + place}</button>
+      {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
 export function ResultView({
   res: raw,
   jira_ref,
   pr_ref,
+  onPost,
 }: {
+  onPost?: () => Promise<string | null>;
   res: RunResult | null;
   jira_ref?: string | null;
   pr_ref?: string | null;
@@ -442,6 +468,7 @@ export function ResultView({
       </div>
 
       {res.incomplete && <p className="text-xs text-warning">Some result details are unavailable.</p>}
+      {res.pending && !jira_ref && !pr_ref && onPost && <PostBox {...res.pending} onPost={onPost} />}
       {res.summary && <p className="text-foreground"><Prose>{res.summary}</Prose></p>}
       {res.conflicts && res.conflicts.length > 0 ? (
         <section aria-label="Conflicts with project decisions" className="text-ink">
@@ -528,7 +555,7 @@ export function ResultView({
 
       {res.comment && !res.updates && (
         <details className="fold text-xs">
-          <summary>Posted comment <Chevron /></summary>
+          <summary>{jira_ref || pr_ref || !res.pending ? "Posted comment" : "The comment"} <Chevron /></summary>
           <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-inset p-3 leading-relaxed text-ink">
             {res.comment}
           </pre>

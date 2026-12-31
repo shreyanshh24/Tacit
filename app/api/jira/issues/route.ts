@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {operationsDb} from "@/lib/workspaceDb";
+import { openToken } from "@/lib/secretBox";
 import { getSession } from "@/lib/session";
 import { fetchJiraIssueList } from "@/lib/jira";
 
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
     }
 
     const conn = project
-      ? { baseUrl: project.jira_base_url, email: project.jira_email, token: project.jira_token }
+      ? { baseUrl: project.jira_base_url, email: project.jira_email, token: openToken(project.id, project.jira_token) }
       : undefined;
     const issues = await fetchJiraIssueList(projectKey, conn);
     return NextResponse.json({ issues, projectKey: projectKey.toUpperCase() });

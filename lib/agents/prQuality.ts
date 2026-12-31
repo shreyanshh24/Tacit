@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentProvider } from "./provider";
 import { decisionCheck } from "./prompts";
+import { hosted } from "../hosted";
+import { postsAlone } from "./postRun";
 import { runQualityTests, testCandidates } from "./qualityTests";
 
 const instructions = `You are Tacit's PR Quality reviewer. Evaluate only the supplied diff.
@@ -79,7 +81,7 @@ export async function findConflicts({diff,saved,local}: {diff:string; saved:Deci
   });
 }
 
-export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number; decisionDetails?:boolean}, phase: (message:string)=>void,
+export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number; decisionDetails?:boolean; post?:unknown}, phase: (message:string)=>void,
   checkpoint:()=>Promise<void>=async()=>{},
   loadDecisions:(pr:{title:string;branch:string;diff:string})=>Promise<Decisions>=async()=>[]) {
   const number = config.prNumber;
@@ -99,7 +101,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
   const configured = process.env.AGENT_PROVIDER ?? "claude";
   if (configured !== "claude" && configured !== "antigravity")
     throw new Error("AGENT_PROVIDER must be claude or antigravity");
-  const local = configured === "antigravity";
+  const local = configured === "antigravity" && !hosted();
   const provider = local ? "Antigravity" : "Gemini";
   const trusted = local && process.env.TACIT_TRUSTED_PR === repo+"@"+start.head;
   const checkRevision = async () => {
@@ -156,12 +158,15 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
       `_${provider} reviewed the diff at \`${start.head.slice(0,12)}\`._`,
     ].join("\n\n");
     await checkRevision();
-    phase(`Posting the quality review to PR #${number}`);
-    await checkpoint();
-    await prComment(number,comment,repo);
+    const alone = postsAlone(config);
+    if (alone) {
+      phase(`Posting the quality review to PR #${number}`);
+      await checkpoint();
+      await prComment(number,comment,repo);
+    } else phase("Review ready. Read it, then post it from here.");
     return {result:{...(start.title ? {title:start.title} : {}),summary,comment,head:start.head,provider,tests,
       ...(saved.length ? {decisionsChecked:saved.length,conflicts} : {}),
-      ...(conflicts.length ? {heldSuggestions:[...suggestions,verification]} : {})},jira_ref:null,pr_ref:String(number)};
+      ...(conflicts.length ? {heldSuggestions:[...suggestions,verification]} : {}),...(alone ? {} : {pending:{kind:"github",pr:number,comment,head:start.head}})},jira_ref:null,pr_ref:alone ? String(number) : null};
   } finally {
     if (cwd) cleanupWorkdir(cwd);
   }

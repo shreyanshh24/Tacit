@@ -3,6 +3,7 @@ import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
 import { repositoryForProject } from "@/lib/projectRepository";
 import { isAgentColor } from "@/lib/agentColors";
+import { hosted, runsHosted } from "@/lib/hosted";
 import { scheduleAgent, initScheduler } from "@/lib/agents/scheduler";
 
 export const runtime = "nodejs";
@@ -54,6 +55,10 @@ export async function POST(req: Request) {
   if (!["scrum", "tester", "pr_security", "pr_quality"].includes(type)) {
     return NextResponse.json({ error: "Invalid agent type" }, { status: 400 });
   }
+  if (hosted() && !runsHosted(type))
+    return NextResponse.json({ error: "This agent runs only on your own computer." }, { status: 400 });
+  // New agents wait for someone to read the result unless this is switched on.
+  const post = body?.config?.post === true;
   const color = body?.config?.color;
   if (body?.config) delete body.config.color;
   if (type === "pr_quality") {
@@ -64,6 +69,7 @@ export async function POST(req: Request) {
     // Quoting private decisions on GitHub is opt-in.
     body.config = {repo, prNumber, ...(body.config.decisionDetails === true ? {decisionDetails:true} : {})};
   }
+  body.config = {...body.config, post};
   // Chosen once, when the agent is made.
   if (isAgentColor(color)) body.config = {...body.config, color};
   const row=await operationsDb().create(session.projectId,type,body?.name||defaultName(type),

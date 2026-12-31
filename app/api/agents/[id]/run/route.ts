@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { startAgentRun } from "@/lib/agents/runner";
+import { runHostedJobs } from "@/lib/agents/hostedRun";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Kick off an agent run in the background and return its run id immediately.
@@ -18,6 +20,7 @@ export async function POST(
     const agent = await getProjectAgent(id);
     if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const runId = await startAgentRun(agent.id, "manual");
+    runHostedJobs();
     return NextResponse.json({ runId });
   } catch (e) {
     return NextResponse.json(

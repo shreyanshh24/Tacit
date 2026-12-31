@@ -2,6 +2,8 @@
 import { githubContext } from "./githubAccount";
 import { projectBinding } from "./projectRepository";
 import { childEnvironment } from "./childEnvironment";
+import { githubRest } from "./githubRest";
+import { hosted } from "./hosted";
 // Used to list PRs, read diffs, post PR comments, and prepare a local working
 // clone that autonomous agents operate on.
 
@@ -17,6 +19,12 @@ async function run(
 ): Promise<string> {
   const ctx = githubContext.getStore();
   const binding = ctx ? await projectBinding(ctx.project) : undefined;
+  if (hosted()) {
+    if (!ctx || cmd !== "gh") throw new Error("This needs programs that are only on your own computer.");
+    if (binding?.member_id !== ctx.member || binding.repository_id !== ctx.id || binding.repo !== ctx.repo)
+      throw new Error("GitHub connection changed. Retry the operation.");
+    return githubRest(args, { token: ctx.token, input: opts.input, timeoutMs: opts.timeoutMs });
+  }
   return new Promise((resolve, reject) => {
     const env = ctx ? childEnvironment() : { ...process.env };
     delete env.TACIT_REHEARSAL_PASSWORD;

@@ -52,3 +52,6 @@ next-env.d.ts
 
 # Private local primary marker, credentials and verified backups
 /.tacit-local/
+
+# Search model, downloaded during a hosted build
+/models/

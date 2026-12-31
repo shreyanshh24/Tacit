@@ -232,3 +232,21 @@ test("an open agent card follows queue status without a reload",async({page})=>{
   await expect(card.getByText("Done",{exact:true})).toBeVisible({timeout:8500});
   await expect(panel).toContainText("done");
 });
+
+test("an unposted review waits for a click and explains a failed post",async({page})=>{
+  const pending={kind:"github",pr:7,comment:"Rename this helper."};
+  let posted=false;
+  await page.route("**/api/agents/1/runs/1",route=>route.fulfill({json:{run:{id:1,status:"done",log:"",tests:[],steps:[],
+    result:{summary:"One suggestion.",comment:pending.comment,pending},jira_ref:null,pr_ref:posted?"7":null}}}));
+  await page.route("**/api/agents/1/runs/1/post",route=>route.fulfill(posted?{json:{posted:"#7"}}:
+    {status:409,json:{error:"The pull request changed after this review. Run the agent again."}}));
+  await page.goto("/agents/1?runId=1");
+  await expect(page.getByText("Not posted yet. Read it below, then post it to pull request 7.")).toBeVisible();
+  const button=page.getByRole("button",{name:"Post to GitHub"});
+  await button.click();
+  await expect(page.getByText(/changed after this review/)).toBeVisible();
+  posted=true;
+  await button.click();
+  await expect(page.getByText("Commented on pull request 7")).toBeVisible();
+  await expect(button).toHaveCount(0);
+});

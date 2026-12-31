@@ -30,6 +30,9 @@ export interface Project {
 
 interface Hydrated {
   demo: boolean;
+  /** Running on a public site, where only some agents and people can do everything. */
+  hosted: boolean;
+  mayCreate: boolean;
   team: Team | null;
   member: Member | null;
   project: Project | null;
@@ -56,17 +59,17 @@ export function useSession(): SessionContextValue {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<Hydrated>({ team: null, member: null, project: null, demo: false });
+  const [state, setState] = useState<Hydrated>({ team: null, member: null, project: null, demo: false, hosted: false, mayCreate: true });
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback((signal?: AbortSignal) => {
     return fetch("/api/session", { signal })
       .then(res => res.json())
-      .then(({ team, member, project, demo }) => {
-        if (!signal?.aborted) setState({ team, member, project, demo });
+      .then(({ team, member, project, demo, hosted, mayCreate }) => {
+        if (!signal?.aborted) setState({ team, member, project, demo, hosted, mayCreate });
       })
       .catch(() => {
-        if (!signal?.aborted) setState({ team: null, member: null, project: null, demo: false });
+        if (!signal?.aborted) setState({ team: null, member: null, project: null, demo: false, hosted: false, mayCreate: true });
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -91,7 +94,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         await refresh();
         throw new Error(data.error || "Session expired.");
       }
-      const hydrated: Hydrated = { demo: data.demo, team: data.team, member: data.member, project: data.project };
+      const hydrated: Hydrated = { demo: data.demo, hosted: data.hosted, mayCreate: data.mayCreate, team: data.team, member: data.member, project: data.project };
       // The next project's Chat mounts immediately and reads its link from the URL.
       if (state.project && state.project.id !== hydrated.project?.id && window.location.pathname === "/"
           && new URLSearchParams(window.location.search).has("conversation")) {

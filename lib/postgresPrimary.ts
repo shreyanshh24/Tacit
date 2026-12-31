@@ -1,5 +1,6 @@
 import {readFileSync} from "node:fs";
 import {databaseMode} from "./databaseMode";
+import {connectionString,databaseSsl,hostedDatabaseUrl} from "./hosted";
 import {basename} from "node:path";
 import {Pool} from "pg";
 import type {PgExecutor} from "./database";
@@ -36,7 +37,7 @@ export function pinned(pool:{connect():Promise<Connection>}):Transaction{
   };
 }
 
-const state=globalThis as typeof globalThis & {__rehearsalPool?:Pool;__primaryPool?:Pool};
+const state=globalThis as typeof globalThis & {__rehearsalPool?:Pool;__primaryPool?:Pool;__hostedPool?:Pool};
 export function rehearsal(){
   const password=process.env.TACIT_REHEARSAL_PASSWORD;
   const port=Number(process.env.TACIT_REHEARSAL_PORT);
@@ -55,6 +56,18 @@ export function rehearsal(){
 export function primaryPool(){
   const mode=databaseMode();
   if(mode==="postgres-rehearsal") return rehearsal();
+  if(mode==="hosted"){
+    if(!state.__hostedPool){
+      const url=hostedDatabaseUrl();
+      // Neon's pooled address refuses server settings such as statement_timeout,
+      // so the limit is kept on this side.
+      const pool=new Pool({connectionString:connectionString(url),ssl:databaseSsl(url),max:5,
+        connectionTimeoutMillis:15000,idleTimeoutMillis:5000,query_timeout:20000,allowExitOnIdle:true});
+      pool.on("error",()=>console.warn("Database connection closed"));
+      state.__hostedPool=pool;
+    }
+    return state.__hostedPool;
+  }
   if(mode!=="postgres") throw Error("PostgreSQL is not active");
   if(!state.__primaryPool){
     let password:string;

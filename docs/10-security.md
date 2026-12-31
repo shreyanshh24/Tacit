@@ -14,6 +14,18 @@ inherits the host environment, and uses a temporary repository clone as its
 working directory. The clone is a work directory. Hosted execution requires a
 separate sandbox, scoped credentials, and explicit approval for external writes.
 
+## Hosted mode
+
+[Deploying on Vercel](deploy-vercel.md) turns off every agent that runs a local
+program. Only listed people can create projects, and no model is called for
+someone who has not been let into one.
+
+## Posting to GitHub and Jira
+
+New agents show the comment first and post it when someone clicks. **Post without
+asking** is a choice made when the agent is created. Agents created before this
+change keep posting by themselves.
+
 ## Agent execution: `claude -p`
 
 - **Tool permissions.** The local runner uses `--dangerously-skip-permissions`.
@@ -29,8 +41,9 @@ separate sandbox, scoped credentials, and explicit approval for external writes.
 
 ## Demo caveats
 
-- **Plaintext tokens.** Jira tokens are stored **unencrypted** in SQLite
-  (`projects.jira_token`). Production must encrypt at rest or use Atlassian OAuth.
+- **Jira tokens.** New tokens are encrypted when `TACIT_GITHUB_KEY` is set, and a
+  hosted site requires it. Tokens saved earlier stay as they were until you
+  connect Jira again.
 - **Localhost-only.** `claude -p` uses the **developer's Claude Code login**, not
   an Anthropic API key. Agents therefore run **only** on the developer's machine
   and are **not** safe to expose on a shared/hosted server as-is. See

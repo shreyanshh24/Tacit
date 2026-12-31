@@ -75,7 +75,7 @@ export function controls(db:PgExecutor,transaction:Transaction){
         LEFT JOIN tacit_full.agent_retries l ON l.run_id=r.id
         WHERE a.project_id=$1
         ORDER BY (r.status IN ('queued','running','cancelling')) DESC,r.id DESC LIMIT 50`,[id(project)]);
-      return {...health,...counts,runs:rows.map(({failure,tail,trigger,legacy_watcher,...r})=>({
+      return {...health,...counts,queued:Number(counts.queued),running:Number(counts.running),runs:rows.map(({failure,tail,trigger,legacy_watcher,...r})=>({
         ...r,id:id(r.id),agent_id:id(r.agent_id),
         origin:triggerLabel(String(trigger),r.parent_id as string|null,legacy_watcher===true),
         reason:r.status==="failed"?failureReason(String(failure??""),String(tail??"")):null,

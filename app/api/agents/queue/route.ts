@@ -2,9 +2,12 @@ import {getSession} from "@/lib/session";
 import {usingPostgres} from "@/lib/databaseMode";
 import {primaryPool,pinned} from "@/lib/postgresPrimary";
 import {agentQueue} from "@/lib/agents/queue";
+import {hosted} from "@/lib/hosted";
+import {runHostedJobs} from "@/lib/agents/hostedRun";
 import {repositoryForProject} from "@/lib/projectRepository";
 
 export const dynamic="force-dynamic";
+export const maxDuration=300;
 const error=(status:number)=>Response.json({error:"Queue action unavailable"},{status});
 function queue(){
   const pool=primaryPool();
@@ -16,7 +19,10 @@ export async function GET(){
   if(!projectId) return error(403);
   if(!usingPostgres()) return Response.json({enabled:false});
   try{
-    return Response.json({enabled:true,...await queue().monitor(projectId)},{headers:{"Cache-Control":"private, no-store"}});
+    const state=await queue().monitor(projectId);
+    // Jobs run inside requests on a hosted site. Pick up any that were left waiting.
+    if(hosted() && Number(state.queued)>0 && !Number(state.running)) runHostedJobs();
+    return Response.json({enabled:true,...state,...(hosted()?{online:1}:{})},{headers:{"Cache-Control":"private, no-store"}});
   }catch{return error(503);}
 }
 
@@ -34,6 +40,7 @@ export async function POST(req:Request){
     if(data.action!=="retry"||data.confirmed!==true) return error(400);
     const repo=await repositoryForProject(projectId);
     const runId=await queue().retry(projectId,data.runId,repo??null);
+    if(runId) runHostedJobs();
     return runId?Response.json({runId}):error(409);
   }catch{return error(503);}
 }

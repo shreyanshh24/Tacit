@@ -69,6 +69,7 @@ test("new tester starts without demo values and cannot submit until configured",
   t.mock.method(hooks, "useEffect", () => {});
   t.mock.method(hooks, "useCallback", (fn: unknown) => fn);
   t.mock.method(hooks, "useState", (initial: unknown) => [initial === false ? true : initial, () => {}]);
+  t.mock.method(hooks, "useContext", () => ({ hosted: false }));
   const page = require("../app/agents/page").default();
   const form = React.Children.toArray(page.props.children).find(
     child => React.isValidElement<{onCreated?: unknown}>(child) && child.props.onCreated

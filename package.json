@@ -6,6 +6,7 @@
     "dev": "node scripts/primary-service.mjs dev",
     "worker": "node --import tsx scripts/primary-service.mjs worker",
     "build": "next build",
+    "vercel-build": "tsx scripts/hosted-setup.ts && node scripts/fetch-model.mjs && next build --webpack",
     "start": "node scripts/primary-service.mjs start",
     "pg:live": "node scripts/primary-service.mjs up",
     "pg:live:stop": "node scripts/primary-service.mjs stop",

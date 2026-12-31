@@ -3,6 +3,8 @@ import {operationsDb} from "@/lib/workspaceDb";
 import type {ProjectRow} from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { fetchJiraIssueList } from "@/lib/jira";
+import { hosted } from "@/lib/hosted";
+import { sealToken } from "@/lib/secretBox";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +55,10 @@ export async function POST(req: Request) {
     const cleanBase = String(baseUrl).trim().replace(/\/$/, "");
     const conn = { baseUrl: cleanBase, email: String(email).trim(), token: String(token).trim() };
 
+    // A public server must not be sent to other addresses by a form field.
+    if (hosted() && !/^https:\/\/[a-z0-9-]+\.atlassian\.net$/i.test(cleanBase))
+      return NextResponse.json({ error: "Use your Jira Cloud address, like https://yourteam.atlassian.net." }, { status: 400 });
+
     // Validate the connection if a project key was provided.
     let validated: number | null = null;
     if (projectKey && String(projectKey).trim()) {
@@ -60,7 +66,7 @@ export async function POST(req: Request) {
       validated = issues.length;
     }
 
-    const saved=await operationsDb().saveJira(project.id,session.memberId,conn.baseUrl,conn.email,conn.token,
+    const saved=await operationsDb().saveJira(project.id,session.memberId,conn.baseUrl,conn.email,sealToken(project.id,conn.token),
       projectKey ? String(projectKey).trim().toUpperCase() : project.jira_project_key);
     if(!saved) return NextResponse.json({error:"Project owner changed."},{status:403});
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {operationsDb} from "@/lib/workspaceDb";
 import { embed, encodeEmbedding } from "@/lib/embeddings";
 import { checkJiraIssueVisibility, fetchJiraIssues } from "@/lib/jira";
+import { openToken } from "@/lib/secretBox";
 import { getSession } from "@/lib/session";
 import { logActivity } from "@/lib/activity";
 
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
     const conn = {
       baseUrl: project.jira_base_url ?? undefined,
       email: project.jira_email ?? undefined,
-      token: project.jira_token ?? undefined,
+      token: openToken(project.id, project.jira_token) ?? undefined,
     };
     if (confirmed.length && !(conn.baseUrl && conn.email && conn.token)) {
       return NextResponse.json({ error: "Connect Jira for this project before confirming ticket deletions." }, { status: 400 });

@@ -19,7 +19,7 @@ async function call(url: string, method: string, body?: unknown) {
 
 /** Everything a signed-in person can do before a project is open. */
 export default function OpenProject() {
-  const { member, setSession, refresh } = useSession();
+  const { member, setSession, refresh, mayCreate } = useSession();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [inbox, setInbox] = useState<Inbox>({ invites: [], requests: [] });
   const [way, setWay] = useState<"join" | "create" | null>(null);
@@ -43,7 +43,7 @@ export default function OpenProject() {
   }, [load, pending]);
 
   const leads = member?.job === "Project Manager" || member?.job === "Founder";
-  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads ? "create" : "join") : null);
+  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads && mayCreate ? "create" : "join") : null);
 
   async function act(key: string, work: () => Promise<unknown>) {
     if (busy) return;
@@ -114,7 +114,7 @@ export default function OpenProject() {
       <section>
         <div role="group" aria-label="Start with" className="flex flex-wrap gap-2">
           <button type="button" className="choice" aria-pressed={shown === "join"} onClick={() => { setWay("join"); setText(""); setError(""); }}>Join a project</button>
-          <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>
+          {mayCreate && <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>}
         </div>
         {shown && (
           <form onSubmit={submit} className="mt-4">
@@ -131,10 +131,10 @@ export default function OpenProject() {
       </section>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
-      <button className="text-xs text-muted underline" disabled={!!busy} onClick={() => act("sample", async () => {
+      {mayCreate && <button className="text-xs text-muted underline" disabled={!!busy} onClick={() => act("sample", async () => {
         await call("/api/projects/sample", "POST");
         await refresh();
-      })}>{busy === "sample" ? "Loading the sample. This takes a minute…" : "Just looking? Load the NimbusPay sample"}</button>
+      })}>{busy === "sample" ? "Loading the sample. This takes a minute…" : "Just looking? Load the NimbusPay sample"}</button>}
     </div>
   );
 }

@@ -10,6 +10,8 @@ See [agent providers](docs/agent-providers.md) for the execution and trust setti
 Two surfaces: **Chat** (auto-routed memory / foresight / assumptions / decisions
 / capture) and **Agents**.
 
+To put it online for free, follow [Deploy on Vercel](docs/deploy-vercel.md).
+
 ## Prerequisites
 
 - **Node.js 20+**

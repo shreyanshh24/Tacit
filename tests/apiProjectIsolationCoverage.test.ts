@@ -16,6 +16,7 @@ const REVIEWED: Record<string, string> = {
   "agents/[id]/run": "projectIsolation.test.ts: manual run rejects a sibling project",
   "agents/[id]/runs": "projectIsolation.test.ts: run history rejects a sibling project",
   "agents/[id]/runs/[runId]": "projectIsolation.test.ts: run polling requires active project + agent",
+  "agents/[id]/runs/[runId]/post": "hosted.test.ts: posting rejects a sibling project and posts once",
   "agents/[id]/scan": "projectIsolation.test.ts: transcript scan rejects a sibling project",
   "conversations/[id]": "projectIsolation.test.ts: conversation detail hides sibling messages",
   "decisions/[id]/sources": "projectIsolation.test.ts: decision sources are project-scoped",

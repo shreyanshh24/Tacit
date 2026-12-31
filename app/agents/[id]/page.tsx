@@ -349,7 +349,12 @@ export default function AgentDetailPage() {
           <div className="mb-6 border-y border-line py-5">
             <h3 className="section-heading mb-3">Result</h3>
             <RecordBoundary key={run.id} label="result">
-              <ResultView res={run.result} jira_ref={run.jira_ref} pr_ref={run.pr_ref} />
+              <ResultView res={run.result} jira_ref={run.jira_ref} pr_ref={run.pr_ref} onPost={async () => {
+                const response = await fetch(`/api/agents/${agent.id}/runs/${run.id}/post`, { method: "POST" }).catch(() => null);
+                const data = await response?.json().catch(() => null);
+                setRetry(n => n + 1);
+                return response?.ok ? null : data?.error ?? "Could not post. Try again.";
+              }} />
             </RecordBoundary>
           </div>
         )}

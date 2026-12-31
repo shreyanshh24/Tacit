@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { workspaceDb, databaseError, teamDb } from "@/lib/workspaceDb";
+import { mayCreateProjects } from "@/lib/hosted";
 import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -33,6 +34,8 @@ export async function POST(req: Request) {
     // have someone else's project open.
     const home = await teamDb().home(session.memberId);
     if (!home) throw new Error("Invalid membership");
+    if (!mayCreateProjects(home.email))
+      return NextResponse.json({ error: "Ask the owner of a project for its code, then join it." }, { status: 403 });
     const project = await workspaceDb().createProject(
       {teamId:home.teamId, memberId:home.memberId}, name.trim()
     );

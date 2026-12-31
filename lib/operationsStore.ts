@@ -37,7 +37,8 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
     scheduled:()=>exec(rows<AgentRow>(sql("SELECT * FROM @.agents WHERE enabled=1 AND schedule_cron IS NOT NULL AND schedule_cron<>'' ORDER BY id"))),
     watchers:()=>exec(rows<AgentRow>(sql("SELECT * FROM @.agents WHERE type='pr_security' AND enabled=1 ORDER BY id"))),
     inputs:(agent:number)=>exec(rows<{input:string|null}>(sql("SELECT input FROM @.agent_runs WHERE agent_id=?",id(agent)))),
-    reviewed:(agent:number,repo:string,pr:string)=>exec(changed(sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND github_repo=? AND pr_ref=? LIMIT 1",id(agent),repo,pr))),
+    reviewed:(agent:number,repo:string,pr:string)=>exec(changed(sql(`SELECT 1 FROM @.agent_runs WHERE agent_id=? AND github_repo=?
+      AND (pr_ref=? OR (status='done' AND result LIKE ?)) LIMIT 1`,id(agent),repo,pr,'%"pending":{"kind":"github","pr":'+Number(pr)+',%'))),
     running:(agent:number)=>exec(changed(sql("SELECT 1 FROM @.agent_runs WHERE agent_id=? AND status IN ('queued','running','cancelling') LIMIT 1",id(agent)))),
     runs:(p:number,agent:number)=>exec(rows<Run>(sql(`SELECT r.* FROM @.agent_runs r JOIN @.agents a ON a.id=r.agent_id
       WHERE a.project_id=? AND a.id=? ORDER BY r.id DESC LIMIT 20`,id(p),id(agent)))),
@@ -97,6 +98,12 @@ function operations<A extends boolean>(exec:Execute<A>,pg:boolean){
         return true;
       })(),true);
     },
+    // Claimed before posting, so two people pressing the button post once.
+    claimPost:(p:number,agent:number,run:number,column:"pr_ref"|"jira_ref",ref:string)=>exec(changed(sql(`UPDATE @.agent_runs SET ${column}=?
+      WHERE id=? AND agent_id=? AND status='done' AND pr_ref IS NULL AND jira_ref IS NULL
+      AND agent_id IN (SELECT id FROM @.agents WHERE project_id=?) RETURNING id`,ref,id(run),id(agent),id(p))),true),
+    releasePost:(p:number,agent:number,run:number)=>exec(changed(sql(`UPDATE @.agent_runs SET pr_ref=NULL,jira_ref=NULL
+      WHERE id=? AND agent_id=? AND agent_id IN (SELECT id FROM @.agents WHERE project_id=?) RETURNING id`,id(run),id(agent),id(p))),true),
     record(team:number,project:number,m:Metric){
       return exec(changed(sql(`INSERT INTO @.ai_usage(team_id,project_id,provider,model,operation,status,attempts,
         input_tokens,output_tokens,total_tokens,first_text_ms,duration_ms,cost_usd,cost_source)

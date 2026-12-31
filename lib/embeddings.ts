@@ -1,6 +1,9 @@
 // Local embeddings via @xenova/transformers. Model runs in-process in Node,
 // no API key required. Xenova/all-MiniLM-L6-v2 => 384-dim vectors.
 
+import path from "node:path";
+import { hosted } from "./hosted";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let extractorPromise: Promise<any> | null = null;
 
@@ -11,6 +14,12 @@ async function getExtractor(): Promise<any> {
       const { pipeline, env } = await import("@xenova/transformers");
       // Allow remote model download on first run; cache locally afterward.
       env.allowLocalModels = true;
+      if (hosted()) {
+        // The build already contains the model, and a hosted disk is read-only.
+        env.localModelPath = path.join(process.cwd(), "models") + "/";
+        env.allowRemoteModels = false;
+        env.useFSCache = false;
+      }
       return pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
     })();
   }

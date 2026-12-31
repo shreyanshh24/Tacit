@@ -5,6 +5,9 @@
 
 import { runAgentProvider } from "./provider";
 import {preflight} from "./preflight";
+import {hosted,runsHosted} from "../hosted";
+import {openToken} from "../secretBox";
+import {postsAlone,type Pending} from "./postRun";
 import {usingPostgres} from "../databaseMode";
 import {primaryPool,pinned} from "../postgresPrimary";
 import {agentQueue,type Job} from "./queue";
@@ -17,6 +20,7 @@ import {
   getPRDiff,
   prComment,
   listOpenPRs,
+  qualityPR,
 } from "../github";
 import path from "path";
 import { repositoryForProject } from "../projectRepository";
@@ -432,6 +436,7 @@ async function execute(
       await preflight(provider);
     }
   }
+  if(hosted() && !runsHosted(agent.type)) throw Error("This agent runs only on your own computer.");
   await checkpoint();
   return inProject(agent.project_id, repo, () => executeInRepository(agent, config, log, runId, repo,checkpoint));
 }
@@ -447,7 +452,8 @@ async function executeInRepository(
   const store=operationsDb();
   await store.progress(agent.project_id,runId,"github_repo",repo);
   const project=agent.project_id==null?undefined:await store.jira(agent.project_id);
-  const jira={baseUrl:project?.jira_base_url,email:project?.jira_email,token:project?.jira_token};
+  const jira={baseUrl:project?.jira_base_url,email:project?.jira_email,token:agent.project_id==null?project?.jira_token:openToken(agent.project_id,project?.jira_token)};
+  const alone=postsAlone(config);
   const history=async(keys:string[])=>agent.project_id==null||!keys.length?"":formatOutcomeContext(await store.approved(agent.project_id,keys));
   await validateRepository(repo);
   await checkpoint();
@@ -518,6 +524,7 @@ async function executeInRepository(
           ? parsed.updates
           : [];
         const posted: string[] = [];
+        const ready: {key:string;comment:string}[] = [];
         const updatedKeys = new Set<string>();
         const mentionedKeys = new Set(keys);
         for (const u of updates) {
@@ -530,10 +537,15 @@ async function executeInRepository(
           }
           updatedKeys.add(key);
           await checkpoint();
-          log.phase(`Posting update to ${key}`);
+          if (alone) log.phase(`Posting update to ${key}`);
           const summary = String(
             (u as { summary?: string })?.summary || "Update posted"
           ).slice(0, 140);
+          if (!alone) {
+            ready.push({ key, comment });
+            steps.set({ id: key, label: key, status: "info", detail: summary + ". Not posted yet.", tone: "blue" });
+            continue;
+          }
           try {
             await jiraComment(key, comment,jira);
             posted.push(key);
@@ -559,6 +571,7 @@ async function executeInRepository(
         const out = structuredResult(parsed, result);
         delete out.decisionsRecorded;
         out.decisionsProposed = proposed.length;
+        if (ready.length) out.pending = { kind: "jira", items: ready } satisfies Pending;
         return {
           result: out,
           jira_ref: posted.join(", ") || null,
@@ -606,7 +619,9 @@ async function executeInRepository(
         // Resolve any card the agent left hanging, based on the overall verdict.
         tracker.finalize(parsed?.verdict === "pass" ? "pass" : "fail");
         let jira_ref: string | null = null;
-        if (comment && verified) {
+        let pending: Pending | undefined;
+        if (comment && verified && !alone) pending = { kind: "jira", items: [{ key: ticketKey, comment }] };
+        else if (comment && verified) {
           log.phase(`Posting verdict to ${ticketKey}`);
           await checkpoint();
           await jiraComment(ticketKey, comment,jira);
@@ -617,7 +632,7 @@ async function executeInRepository(
           ? { ...evidence, branch, ticket: normalized, repo, commit } : undefined;
         return {
           candidate,
-          result: { ...structuredResult(parsed, result), testOutcomeProposed: Boolean(candidate) },
+          result: { ...structuredResult(parsed, result), testOutcomeProposed: Boolean(candidate), ...(pending ? { pending } : {}) },
           jira_ref,
           pr_ref: null,
         };
@@ -712,6 +727,11 @@ async function executeInRepository(
           });
         }
 
+        if (!alone) {
+          const head = (await qualityPR(prNumber, repo)).head.sha;
+          log.phase("Review ready. Read it, then post it from here.");
+          return { result: { ...review, pending: { kind: "github", pr: prNumber, comment: review.comment, head } satisfies Pending }, jira_ref: null, pr_ref: null };
+        }
         log.phase(`Posting the security review to PR #${prNumber}`);
         await checkpoint();
         await prComment(prNumber, review.comment, repo);

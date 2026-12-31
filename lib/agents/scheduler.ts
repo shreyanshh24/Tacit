@@ -7,6 +7,7 @@ import {operationsDb} from "../workspaceDb";
 import type {AgentRow} from "../db";
 import { runAgent } from "./runner";
 import { scanScrumFolder } from "./scrumWatch";
+import { hosted } from "../hosted";
 
 interface CronState {
   started: boolean;
@@ -19,7 +20,8 @@ const state = g.__tacitCron;
 
 /** Register cron jobs for all enabled, scheduled agents (idempotent). */
 export async function initScheduler(): Promise<void> {
-  if (state.started) return;
+  // A hosted site sleeps between requests, so timers would never fire.
+  if (state.started || hosted()) return;
   state.started = true;
   try {
     const agents=await operationsDb().scheduled();
@@ -33,7 +35,7 @@ export async function initScheduler(): Promise<void> {
 
 /** (Re)register a single agent's cron job. */
 export function scheduleAgent(a: AgentRow): void {
-  if (!a.schedule_cron || !cron.validate(a.schedule_cron)) return;
+  if (hosted() || !a.schedule_cron || !cron.validate(a.schedule_cron)) return;
   const prev = state.tasks.get(a.id);
   if (prev) {
     prev.stop();

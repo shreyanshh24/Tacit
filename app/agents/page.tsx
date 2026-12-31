@@ -16,6 +16,7 @@ import BranchPicker from "@/components/BranchPicker";
 import Chevron from "@/components/Chevron";
 import Prose from "@/components/Prose";
 import SearchBox from "@/components/SearchBox";
+import { useSession } from "@/components/SessionProvider";
 import {
   AgentType,
   TYPE_LABEL,
@@ -258,7 +259,9 @@ function AgentRow({ agent, run, result, when, pr, change, state, onOpen, onRun, 
 }
 
 function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => void; startPr: number }) {
-  const [type, setType] = useState<AgentType>(startPr ? "pr_quality" : "tester");
+  const { hosted } = useSession();
+  const [type, setType] = useState<AgentType>(startPr || hosted ? "pr_quality" : "tester");
+  const [post, setPost] = useState(false);
   const [saving, setSaving] = useState(false);
   const [color, setColor] = useState<AgentColor | "">("");
   const [ticketKey, setTicketKey] = useState("");
@@ -307,6 +310,7 @@ function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => v
           ? { baseBranch }
           : { folder, branch: "main" };
     config.color = color;
+    config.post = post;
     const body: Record<string, unknown> = { type, config };
     if (type === "scrum" && cron) body.schedule_cron = cron;
     const r = await fetch("/api/agents", {
@@ -322,7 +326,7 @@ function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => v
   return (
     <div id="new-agent" className="mt-5 max-w-3xl rounded-xl bg-surface p-6">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Agent type">
-        {(["tester", "pr_quality", "pr_security", "scrum"] as AgentType[]).map((t) => (
+        {((hosted ? ["pr_quality"] : ["tester", "pr_quality", "pr_security", "scrum"]) as AgentType[]).map((t) => (
           <button
             key={t}
             onClick={() => {
@@ -337,6 +341,7 @@ function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => v
         ))}
       </div>
       <p className="mt-2 text-xs text-muted">{TYPE_DESC[type]}</p>
+      {hosted && <p className="mt-2 text-xs text-muted">The other agents need programs on your own computer, so they are not available online.</p>}
 
       <div className="mt-3 space-y-2">
         {error && <p role="alert" className="text-sm text-muted">{error}</p>}
@@ -390,6 +395,11 @@ function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => v
           </>
         )}
       </div>
+
+      <label className="mt-4 flex items-start gap-2 text-xs text-ink">
+        <input type="checkbox" className="mt-0.5" checked={post} onChange={e => setPost(e.target.checked)} />
+        <span>Post to {type === "tester" || type === "scrum" ? "Jira" : "GitHub"} without asking. When off, you read the result first and post it with one click.</span>
+      </label>
 
       <fieldset className="mt-5">
         <legend className="text-xs text-muted">Pick a colour. It stays with this agent for good.</legend>

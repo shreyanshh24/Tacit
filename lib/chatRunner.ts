@@ -25,6 +25,8 @@ export interface StartedTurn {
   conversationId: number;
   assistantMessageId: number;
   mode: ChatMode;
+  /** Settles when the answer is saved. It never rejects. */
+  done: Promise<void>;
 }
 
 /** Resolve mode, persist the user + placeholder assistant rows, kick off gen. */
@@ -53,8 +55,8 @@ export async function startChatTurn(opts: {
   if(project===null) throw Error("No active project");
   const {conversationId,assistantMessageId}=await db.beginTurn(session,opts.conversationId,mode,message);
 
-  // Fire-and-forget: generation continues regardless of the HTTP request.
-  generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session, started, routed).catch(
+  // Generation continues regardless of the HTTP request.
+  const done = generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session, started, routed).catch(
     async (e) => {
       try {
         await db.update(project,assistantMessageId,{error:"\n\n⚠ "+friendlyError(e)});
@@ -64,7 +66,7 @@ export async function startChatTurn(opts: {
     }
   );
 
-  return { conversationId, assistantMessageId, mode };
+  return { conversationId, assistantMessageId, mode, done };
 }
 
 async function generate(
