@@ -1,3 +1,6 @@
+import type { ReportUsage } from "./aiUsage";
+import { setTimeout as sleep } from "node:timers/promises";
+import { CHAT_BUDGET_MS, GeminiBudget } from "./geminiBudget";
 import {
   GoogleGenerativeAI,
   HarmCategory,
@@ -39,7 +42,9 @@ export const model = genAI.getGenerativeModel({
  * Keeps the ugly JSON quota payloads out of the UI.
  */
 export function friendlyGeminiError(err: unknown): string {
+  if (isUnavailable(err)) return "Gemini is temporarily unavailable. Please try again shortly.";
   const msg = String((err as Error)?.message ?? err);
+  if (/^Gemini (stream|request) timed out$/.test(msg)) return "Gemini timed out. Please try again.";
 
   if (/429|Too Many Requests|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
     const retry = msg.match(/retry in ([\d.]+)s/i)?.[1];
@@ -60,47 +65,93 @@ export function friendlyGeminiError(err: unknown): string {
   return `Gemini error: ${msg.slice(0, 300)}`;
 }
 
-/** Streaming helper for Memory / Foresight. Yields text chunks. */
-export async function* streamText(prompt: string, systemInstruction?: string) {
-  assertKey();
-  const chat = model.startChat({
-    systemInstruction,
-    generationConfig: {
-      temperature: 0.3,
-      topP: 0.95,
-      topK: 40,
-      maxOutputTokens: 2048,
-    },
+function recordTokens(meta: import("@google/generative-ai").UsageMetadata & {
+  thoughtsTokenCount?: number;
+} | undefined, report?: ReportUsage) {
+  if (!meta || !report) return;
+  report({
+    inputTokens: meta.promptTokenCount,
+    outputTokens: meta.candidatesTokenCount == null ? undefined :
+      meta.candidatesTokenCount + (meta.thoughtsTokenCount ?? 0),
+    totalTokens: meta.totalTokenCount,
+    cached: !!meta.cachedContentTokenCount,
   });
+}
 
-  const result = await chat.sendMessageStream(prompt);
+function isUnavailable(error: unknown) {
+  return (error as { status?: number } | null)?.status === 503;
+}
 
-  for await (const chunk of result.stream) {
-    const text = chunk.text();
-    if (text) yield text;
+// Retry the provider call only. Never replay application writes or emitted chunks.
+async function* retryGemini(
+  timeoutMs: number,
+  report: ReportUsage | undefined,
+  request: (signal: AbortSignal) => AsyncGenerator<string>
+) {
+  const budget = new GeminiBudget(timeoutMs);
+  for (let attempt = 0; ; attempt++) {
+    report?.({ model: MODEL_NAME, attempts: attempt + 1 });
+    const controller = new AbortController();
+    let emitted = false;
+    try {
+      if (process.env.EVAL_CHAT === "1") console.info("[tacit] Gemini attempt", attempt + 1);
+      const chunks = request(controller.signal);
+      while (true) {
+        const next = await budget.wait(() => chunks.next(), () => controller.abort());
+        if (next.done) return;
+        if (!next.value) continue;
+        emitted = true;
+        yield next.value;
+      }
+    } catch (error) {
+      if (emitted || !isUnavailable(error) || attempt >= 2) throw error;
+    } finally {
+      controller.abort();
+    }
+    // Exponential backoff plus jitter spreads retries during an outage.
+    const delay = 300 * 2 ** attempt + Math.floor(Math.random() * 150);
+    if (delay >= budget.remaining()) throw new Error("Gemini request timed out");
+    await sleep(delay);
   }
 }
 
-/** One-shot JSON helper for extraction / assumptions / interview questions. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function generateJSON(
-  prompt: string,
-  systemInstruction?: string
-): Promise<any> {
+export async function* streamText(prompt: string, systemInstruction?: string, timeoutMs = CHAT_BUDGET_MS, report?: ReportUsage) {
   assertKey();
-  const response = await model.generateContent({
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
-    systemInstruction,
-    generationConfig: {
-      temperature: 0.2,
-      topP: 0.95,
-      topK: 40,
-      maxOutputTokens: 2048,
-      responseMimeType: "application/json",
-    },
+  yield* retryGemini(timeoutMs, report, async function* (signal) {
+    const chat = model.startChat({
+      systemInstruction,
+      generationConfig: { temperature: 0.3, topP: 0.95, topK: 40, maxOutputTokens: 2048 },
+    });
+    const result = await chat.sendMessageStream(prompt, { signal });
+    for await (const chunk of result.stream) {
+      recordTokens(chunk.usageMetadata, report);
+      const text = chunk.text();
+      if (text) yield text;
+    }
   });
+}
 
-  const text = response.response.text();
+/** Standalone extraction keeps its own budget. Chat can supply a shorter one. */
+export async function generateJSON<T = Record<string, unknown>>(
+  prompt: string,
+  systemInstruction?: string,
+  timeoutMs = 60_000,
+  report?: ReportUsage
+): Promise<T> {
+  assertKey();
+  let text = "";
+  for await (const value of retryGemini(timeoutMs, report, async function* (signal) {
+    const response = await model.generateContent({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      systemInstruction,
+      generationConfig: {
+        temperature: 0.2, topP: 0.95, topK: 40, maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+      },
+    }, { signal });
+    recordTokens(response.response.usageMetadata, report);
+    yield response.response.text();
+  })) text = value;
   try {
     return JSON.parse(text);
   } catch {

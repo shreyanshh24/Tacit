@@ -1,20 +1,6 @@
 @import "tailwindcss";
-
-:root {
-  --background: #070708;
-  --foreground: #ececed;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-html {
-  color-scheme: dark;
-}
+@import "./theme.css";
+@import "./workspace.css";
 
 body {
   background: var(--background);
@@ -24,42 +10,26 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Ambient amber glow behind the whole app */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(60rem 40rem at 78% -10%, rgba(251, 191, 36, 0.08), transparent 60%),
-    radial-gradient(50rem 40rem at 10% 110%, rgba(120, 113, 108, 0.06), transparent 60%);
-}
-body > * {
-  position: relative;
-  z-index: 1;
-}
-
 ::selection {
-  background: rgba(251, 191, 36, 0.25);
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* Thin, subtle scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #26262a transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #26262a;
+  background: var(--line-strong);
   border-radius: 8px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #34343a;
+  background: var(--ink-muted);
 }
 
 /* Streaming caret */
@@ -75,7 +45,7 @@ body > * {
   margin-left: 2px;
   vertical-align: text-bottom;
   border-radius: 1px;
-  background: #fbbf24;
+  background: var(--accent);
   animation: tacit-blink 1s step-start infinite;
 }
 
@@ -100,13 +70,13 @@ body > * {
 .prose-tacit {
   font-size: 0.95rem;
   line-height: 1.75;
-  color: #d4d4d6;
+  color: var(--ink);
 }
 .prose-tacit .p + .p {
   margin-top: 0.9em;
 }
 .prose-tacit .h {
-  color: #fff;
+  color: var(--foreground);
   font-weight: 600;
   font-size: 0.9rem;
   letter-spacing: -0.01em;
@@ -122,10 +92,10 @@ body > * {
   margin-top: 0.4em;
 }
 .prose-tacit .li-marker {
-  color: #fbbf24;
+  color: var(--accent);
   flex-shrink: 0;
 }
 .prose-tacit strong {
-  color: #fff;
+  color: var(--foreground);
   font-weight: 600;
 }

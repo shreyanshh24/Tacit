@@ -1,206 +1,511 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useSources } from "@/components/SourcesProvider";
-import CitationText from "@/components/CitationText";
-import { consumeStream, StreamSource } from "@/components/streamClient";
-import ConnectJira from "@/components/ConnectJira";
-import { useSession } from "@/components/SessionProvider";
+import RecordBoundary from "@/components/RecordBoundary";
 
-const EXAMPLES = [
-  "Why did we kill the Partner Portal?",
-  "Why did we choose Stripe?",
-  "What did we decide about on-call rotations?",
-  "What caused the September payments incident and how do we prevent it?",
+import { useCallback, useEffect, useRef, useState } from "react";
+import StoneSlot from "@/components/StoneSlot";
+import CitationText from "@/components/CitationText";
+import ConnectJira from "@/components/ConnectJira";
+import SourceReview from "@/components/SourceReview";
+import { AssumptionCards, DecisionCards } from "@/components/ChatCards";
+import { useSources, type SourceDoc } from "@/components/SourcesProvider";
+import { useSession } from "@/components/SessionProvider";
+import type { HistoryFlag } from "@/lib/sourceAudit";
+import type { SourceReviewState } from "@/lib/sourceReviewAcknowledgments";
+import { reviewTargetId } from "@/lib/reviewLinks";
+
+interface Cards {
+  type: "assumptions" | "decisions";
+  items: unknown[];
+}
+
+interface Msg {
+  id?: number;
+  role: "user" | "assistant";
+  mode?: string;
+  content: string;
+  status?: string;
+  sources?: SourceDoc[] | null;
+  cards?: Cards | null;
+  sourceReview?: HistoryFlag[];
+  sourceReviewState?: SourceReviewState | null;
+}
+
+interface Conversation {
+  id: number;
+  title: string | null;
+}
+
+const SUGGESTIONS = [
+  {
+    label: "Recall a decision",
+    prompt: "What decisions has this project made recently, and why?",
+  },
+  {
+    label: "Revisit an incident",
+    prompt: "What did we learn from past incidents in this project?",
+  },
+  {
+    label: "Surface assumptions",
+    prompt: "What assumptions are behind our recent project decisions?",
+  },
 ];
 
-export default function MemoryPage() {
-  const { register, open } = useSources();
-  const { project } = useSession();
-  const isSample = (project?.name ?? "").toLowerCase().startsWith("sample");
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [sources, setSources] = useState<StreamSource[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState(false);
-  const lastQuestion = useRef("");
+// Mode chips above the composer — prefill a starter, user edits then sends.
+const MODE_CHIPS: { label: string; starter: string }[] = [
+  { label: "Ask memory", starter: "" },
+  { label: "Pre-mortem", starter: "Run a pre-mortem: " },
+  { label: "Capture", starter: "Capture: " },
+];
 
-  async function ask(q: string) {
-    const query = q.trim();
-    if (!query || loading) return;
-    lastQuestion.current = query;
-    setQuestion(query);
-    setAnswer("");
-    setSources([]);
-    setError(null);
-    setLoading(true);
-    setAsked(true);
+// Every capability Chat can auto-route to, grouped for the "Prompt ideas" panel.
+const CATEGORY_STYLE: Record<string, string> = {
+  Memory: "bg-info/12 text-info",
+  Status: "bg-info/12 text-info",
+  Codebase: "bg-note/12 text-note",
+  Foresight: "bg-note/12 text-note",
+  Assumptions: "bg-warning/12 text-warning",
+  Decisions: "bg-success/12 text-success",
+  Capture: "bg-success/12 text-success",
+  General: "bg-hover text-ink",
+};
 
+const PROMPT_IDEAS: { category: string; prompt: string }[] = [
+  { category: "Memory", prompt: "Why did we kill the App Marketplace?" },
+  { category: "Memory", prompt: "What caused the September sync outage and how do we prevent it?" },
+  { category: "Memory", prompt: "Why did we choose PostgreSQL over MongoDB?" },
+  { category: "Status", prompt: "What happened with the contacts & accounts work (CRM360-22)?" },
+  { category: "Status", prompt: "Do you think CRM360-24 (two-way email sync) is resolved?" },
+  { category: "Status", prompt: "What's blocking the deal pipeline feature right now?" },
+  { category: "Codebase", prompt: "How does multi-tenancy isolation work in CRM360?" },
+  { category: "Codebase", prompt: "What's the async job queue design and why was it added?" },
+  { category: "Codebase", prompt: "What's the design of the AI agent marketplace feature branch?" },
+  { category: "Foresight", prompt: "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, with no manual review." },
+  { category: "Foresight", prompt: "Pre-mortem: ship a CSV export that includes every field by default." },
+  { category: "Assumptions", prompt: "Surface the assumptions in: we'll add real-time collaborative record editing for all tenants by Q4." },
+  { category: "Decisions", prompt: "Show me the recorded decisions." },
+  { category: "Capture", prompt: "Capture: we're deferring Outlook email sync until IT approves the app registration. Owner: Deepa." },
+  { category: "General", prompt: "What can you do?" },
+];
+
+function CategoryTag({ category }: { category: string }) {
+  return (
+    <span
+      className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${
+        CATEGORY_STYLE[category] ?? CATEGORY_STYLE.General
+      }`}
+    >
+      {category}
+    </span>
+  );
+}
+
+export default function ChatPage() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const activeIdRef = useRef<number | null>(null);
+  const answerAnchorRef = useRef<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showHints, setShowHints] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [messageError, setMessageError] = useState(false);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    if (answerAnchorRef.current) {
+      const target = document.getElementById(answerAnchorRef.current);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        target.focus({ preventScroll: true });
+        answerAnchorRef.current = null;
+        return;
+      }
+      if (!messages.length) return;
+      answerAnchorRef.current = null;
+    }
+    // The start screen has nothing to follow, so it opens at its heading.
+    scrollRef.current?.scrollTo({ top: messages.length ? scrollRef.current.scrollHeight : 0, behavior: "smooth" });
+  }, [messages]);
+
+  const loadConversations = useCallback(async () => {
     try {
-      const res = await fetch("/api/memory", {
+      const response = await fetch("/api/conversations");
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!Array.isArray(data.conversations)) throw new Error();
+      setConversations(data.conversations);
+      setHistoryError(false);
+      return data.conversations as Conversation[];
+    } catch {
+      setHistoryError(true);
+      return [];
+    }
+  }, []);
+
+  // Fetch the active conversation; keep polling while any message is streaming
+  // (this is what makes an in-progress answer resume after a tab switch/reload).
+  const refresh = useCallback(
+    async (id: number) => {
+      const d = await fetch(`/api/conversations/${id}`)
+        .then((r) => r.ok ? r.json() : null)
+        .catch(() => null);
+      if (activeIdRef.current !== id) return;
+      setMessageError(!Array.isArray(d?.messages));
+      if (!Array.isArray(d?.messages)) return;
+      setMessages(d.messages ?? []);
+      if ((d.messages ?? []).some((m: Msg) => m.status === "streaming")) {
+        if (pollRef.current) clearTimeout(pollRef.current);
+        pollRef.current = setTimeout(() => refresh(id), 400);
+      }
+    },
+    []
+  );
+
+  const openConversation = useCallback(
+    (id: number, answerAnchor: string | null = null) => {
+      if (pollRef.current) clearTimeout(pollRef.current);
+      answerAnchorRef.current = answerAnchor;
+      activeIdRef.current = id;
+      setActiveId(id);
+      setMessages([]);
+      refresh(id);
+    },
+    [refresh]
+  );
+
+  // Start with a new chat unless a link names a conversation.
+  useEffect(() => {
+    (async () => {
+      const conversationId = Number(new URLSearchParams(window.location.search).get("conversation"));
+      if (Number.isSafeInteger(conversationId) && conversationId > 0) {
+        const anchor = reviewTargetId(window.location.search, window.location.hash, "answer");
+        openConversation(conversationId, anchor);
+      }
+      await loadConversations();
+    })();
+    return () => {
+      if (pollRef.current) clearTimeout(pollRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function newChat() {
+    window.history.replaceState(null, "", "/");
+    setMessageError(false);
+    if (pollRef.current) clearTimeout(pollRef.current);
+    activeIdRef.current = null;
+    answerAnchorRef.current = null;
+    setActiveId(null);
+    setMessages([]);
+  }
+
+  async function send(text: string) {
+    const q = text.trim();
+    if (!q || sending) return;
+    setInput("");
+    setSending(true);
+    // Optimistic echo.
+    setMessages((m) => [
+      ...m,
+      { role: "user", content: q },
+      { role: "assistant", content: "", status: "streaming" },
+    ]);
+    try {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: query }),
+        body: JSON.stringify({ message: q, conversationId: activeIdRef.current }),
       });
-      if (!res.ok) throw new Error(`Request failed (${res.status})`);
-
-      await consumeStream(res, {
-        onSources: (s) => {
-          setSources(s);
-          register(s);
-        },
-        onDelta: (t) => setAnswer((prev) => prev + t),
-      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Request failed" }));
+        setMessages((m) => {
+          const c = [...m];
+          for (let i = c.length - 1; i >= 0; i--)
+            if (c[i].role === "assistant") {
+              c[i] = { ...c[i], content: `⚠ ${err.error ?? "Request failed"}`, status: "error" };
+              break;
+            }
+          return c;
+        });
+        return;
+      }
+      const { conversationId } = await res.json();
+      if (activeIdRef.current == null) {
+        activeIdRef.current = conversationId;
+        window.history.replaceState(null, "", "/?conversation=" + conversationId);
+        setActiveId(conversationId);
+        loadConversations();
+      } else {
+        loadConversations();
+      }
+      refresh(conversationId);
     } catch (e) {
-      setError(String(e));
+      setMessages((m) => [...m, { role: "assistant", content: `⚠ ${(e as Error).message}`, status: "error" }]);
     } finally {
-      setLoading(false);
+      setSending(false);
     }
   }
 
+  const empty = messages.length === 0;
+  const streaming = messages.some((m) => m.status === "streaming");
+
   return (
-    <div className="mx-auto max-w-3xl px-8 py-20">
-      <header className="mb-9">
-        <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1">
-          <span className="tacit-dot h-1.5 w-1.5 rounded-full bg-amber-400" />
-          <span className="text-[11px] font-medium uppercase tracking-widest text-amber-300/90">
-            Memory
-          </span>
-        </div>
-        <h1 className="text-[2.6rem] font-semibold leading-[1.05] tracking-tight text-white">
-          Ask about any{" "}
-          <span className="bg-gradient-to-r from-amber-200 to-amber-400 bg-clip-text text-transparent">
-            decision.
-          </span>
-        </h1>
-        <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-neutral-400">
-          Tacit reconstructs the decision trail from your company&apos;s work history —
-          who raised it, what alternatives existed, and what tipped the call.
-        </p>
-      </header>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(question);
-        }}
-        className="group relative"
-      >
-        <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.7" />
-            <path d="M20 20l-3.2-3.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-          </svg>
-        </span>
-        <input
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask about any decision…"
-          className="w-full rounded-2xl border border-white/10 bg-white/[0.03] py-4 pl-12 pr-28 text-[15px] text-white shadow-xl shadow-black/20 outline-none transition-all placeholder:text-neutral-600 focus:border-amber-400/50 focus:bg-white/[0.05] focus:shadow-amber-500/5"
-        />
-        <button
-          type="submit"
-          disabled={loading || !question.trim()}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#0a0a0c] shadow-lg shadow-amber-500/20 transition-all hover:bg-amber-300 disabled:opacity-40 disabled:shadow-none"
-        >
-          {loading ? "Thinking…" : "Ask"}
-        </button>
-      </form>
-
-      <ConnectJira />
-
-      {!asked && isSample && (
-        <div className="mt-7">
-          <p className="mb-3 text-[11px] font-medium uppercase tracking-widest text-neutral-600">
-            Try asking
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {EXAMPLES.map((ex) => (
-              <button
-                key={ex}
-                onClick={() => ask(ex)}
-                className="group flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-3.5 py-2 text-[13px] text-neutral-400 transition-all hover:border-amber-400/40 hover:bg-amber-400/[0.06] hover:text-amber-200"
-              >
-                <span className="text-neutral-600 transition-colors group-hover:text-amber-400">↗</span>
-                {ex}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {!asked && !isSample && (
-        <p className="mt-7 rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-4 text-[13px] text-neutral-500">
-          This project&apos;s memory starts empty. Connect Jira above or capture a doc, then ask
-          about any decision — answers will cite the source and its linked ticket.
-        </p>
-      )}
-
-      {error && (
-        <div className="mt-8 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-          <p className="text-sm text-red-300">{error}</p>
+    <div className="chat-layout" data-empty={empty ? "" : undefined}>
+      <StoneSlot key={empty ? "new" : "talk"} className={empty ? "stone-chat" : "stone-talk"} pace={streaming || sending ? 9 : 1} />
+      {/* Conversation list */}
+      <aside id="chat-history" aria-label="Conversation history" className="chat-history" data-open={showHistory}>
+        <div className="chat-history-top">
+          <span>History</span>
           <button
-            onClick={() => ask(lastQuestion.current)}
-            className="mt-3 rounded-lg bg-red-500/20 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-500/30"
+            onClick={() => { newChat(); setShowHistory(false); }}
+            className="chat-utility"
           >
-            Retry
+            + New chat
           </button>
         </div>
-      )}
-
-      {asked && !error && (
-        <div className="mt-10 tacit-fade">
-          {loading && !answer && <ThinkingLoader label="Searching company memory…" />}
-          {answer && (
-            <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-b from-white/[0.04] to-white/[0.01] p-7 shadow-xl shadow-black/20">
-              <CitationText text={answer} streaming={loading} />
-            </div>
+        <div className="flex-1 overflow-y-auto px-2 pb-3">
+          {conversations.length === 0 ? (
+            <p className="px-2 py-3 text-xs text-muted">No conversations yet.</p>
+          ) : (
+            conversations.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => {
+                  // Keep reloads on this thread and discard any previous answer anchor.
+                  window.history.replaceState(null, "", "/?conversation=" + c.id);
+                  openConversation(c.id);
+                  setShowHistory(false);
+                }}
+                aria-current={c.id === activeId ? "true" : undefined}
+                className={`mb-1 block w-full truncate rounded-lg px-3 py-2 text-left text-sm ${
+                  c.id === activeId
+                    ? "bg-surface text-foreground"
+                    : "text-ink hover:bg-hover"
+                }`}
+                title={c.title ?? "Untitled"}
+              >
+                {c.title || "Untitled"}
+              </button>
+            ))
           )}
+        </div>
+      </aside>
 
-          {sources.length > 0 && (
-            <div className="mt-6">
-              <p className="mb-2.5 text-xs font-medium uppercase tracking-widest text-neutral-600">
-                Sources
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {sources.map((s) => (
+      {/* Chat thread */}
+      <div className="chat-stage">
+        <div className="chat-stage-top">
+          {empty ? <span className="chat-stage-label">Chat</span> : <h1 className="chat-stage-label">Chat</h1>}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowHints((s) => !s)}
+              aria-expanded={showHints}
+              className="chat-utility"
+            >
+              Prompt ideas
+            </button>
+            <button
+              onClick={() => setShowHistory((open) => !open)}
+              aria-expanded={showHistory}
+              aria-controls="chat-history"
+              className="chat-utility chat-history-toggle"
+            >
+              {showHistory ? "Close history" : "History"}
+            </button>
+          </div>
+        </div>
+
+        <div ref={scrollRef} className="chat-scroll">
+          {historyError && <p role="alert">Could not load conversations. Reload to try again.</p>}
+          {messageError && <p role="alert">Could not load this conversation. Reload to try again.</p>}
+          {empty ? (
+            <div className="chat-welcome">
+              <h1 className="chat-question">What does your project remember?</h1>
+              <p className="page-lede">Ask about decisions, incidents and history. Every answer links back to where it came from.</p>
+              <div className="chat-suggestions">
+                {SUGGESTIONS.map((s) => (
                   <button
-                    key={s.source_id}
-                    onClick={() => open(s.source_id)}
-                    className="group flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-left transition-colors hover:border-amber-400/30"
+                    key={s.label}
+                    onClick={() => send(s.prompt)}
+                    className="chat-suggestion"
                   >
-                    <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                      {s.source_id}
-                    </span>
-                    <span className="max-w-[220px] truncate text-xs text-neutral-400 group-hover:text-neutral-200">
-                      {s.title}
-                    </span>
-                    {s.linked_jira_key && (
-                      <span className="rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">
-                        {s.linked_jira_key}
-                      </span>
-                    )}
+                    <span>{s.label}</span>
+                    <span aria-hidden="true">↗</span>
                   </button>
                 ))}
               </div>
+              <div className="mt-4">
+                <ConnectJira />
+              </div>
             </div>
+          ) : (
+            messages.map((m, i) => (
+              <RecordBoundary key={m.id ?? `tmp-${i}`} label="message">
+                <MessageView
+                  msg={m}
+                  streaming={m.role === "assistant" && m.status === "streaming"}
+                />
+              </RecordBoundary>
+            ))
           )}
         </div>
-      )}
+
+        {showHints && (
+          <div className="mx-6 mb-2 max-h-[45vh] overflow-y-auto rounded-xl border border-line-strong bg-surface p-3 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-medium text-foreground">Prompt ideas</p>
+              <button
+                onClick={() => setShowHints(false)}
+                className="text-xs text-muted hover:text-ink"
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {PROMPT_IDEAS.map((p) => (
+                <button
+                  key={p.prompt}
+                  onClick={() => {
+                    setShowHints(false);
+                    send(p.prompt);
+                  }}
+                  className="flex w-full items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-accent-line hover:bg-hover"
+                >
+                  <CategoryTag category={p.category} />
+                  <span className="text-sm text-ink">{p.prompt}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="chat-compose-area">
+          <div className="chat-modes">
+            {MODE_CHIPS.map((c) => (
+              <button
+                key={c.label}
+                onClick={() => setInput(c.starter)}
+                className="chat-utility"
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="chat-composer">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              rows={1}
+              aria-label="Message Tacit"
+              placeholder="Ask about your project…"
+              className="max-h-40 min-w-0 flex-1 resize-none border-none bg-transparent py-2 text-sm text-foreground placeholder:text-muted focus:outline-none"
+            />
+            <button
+              onClick={() => send(input)}
+              disabled={sending || !input.trim()}
+              className="chat-send"
+              aria-label="Send"
+            >
+              {sending ? "…" : "↑"}
+            </button>
+          </div>
+          <p className="chat-compose-note">
+            {streaming
+              ? "generating… keeps running if you switch tabs"
+              : "Enter to send · Shift + Enter for a new line"}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
 
-function ThinkingLoader({ label }: { label: string }) {
+function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
+  const { project } = useSession();
+  const { openDocument } = useSources();
+  function openSource(source: SourceDoc) {
+    if (project && source.content != null && !source.unavailable_reason) openDocument(source, project.id);
+  }
+  if (msg.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-hover px-4 py-2.5 text-sm text-foreground">
+          {msg.content}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex items-center gap-3 text-sm text-neutral-500">
-      <span className="flex gap-1">
-        <span className="tacit-dot h-1.5 w-1.5 rounded-full bg-amber-400" style={{ animationDelay: "0ms" }} />
-        <span className="tacit-dot h-1.5 w-1.5 rounded-full bg-amber-400" style={{ animationDelay: "200ms" }} />
-        <span className="tacit-dot h-1.5 w-1.5 rounded-full bg-amber-400" style={{ animationDelay: "400ms" }} />
-      </span>
-      {label}
+    <div
+      id={msg.id === undefined ? undefined : `answer-${msg.id}`}
+      tabIndex={msg.id === undefined ? undefined : -1}
+      className="flex gap-3.5 rounded-xl focus:outline-1 focus:outline-offset-4 focus:outline-accent"
+    >
+      <div className="min-w-0 flex-1 space-y-3.5">
+        {msg.mode && (
+          <div className="text-xs font-bold text-foreground">{msg.mode}</div>
+        )}
+        <div className="text-sm leading-[1.7] text-foreground">
+          {msg.content ? (
+            <CitationText text={msg.content} streaming={streaming} sources={msg.sources} onOpen={openSource} />
+          ) : (
+            <span className="animate-pulse text-muted">Thinking…</span>
+          )}
+        </div>
+
+        {msg.cards?.type === "assumptions" && (
+          <AssumptionCards items={msg.cards.items} />
+        )}
+        {msg.cards?.type === "decisions" && (
+          <DecisionCards items={msg.cards.items} />
+        )}
+
+        <SourceReview
+          key={`${msg.id ?? ""}:${msg.sourceReviewState?.version ?? ""}`}
+          flags={msg.sourceReview}
+          record="answer"
+          recordId={msg.id}
+          state={msg.sourceReviewState}
+        />
+
+        {msg.sources && msg.sources.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {msg.sources.map((s, i) => (
+              <button
+                key={`${i}:${s.document_id ?? s.source_id}`}
+                type="button"
+                onClick={() => openSource(s)}
+                disabled={!!s.unavailable_reason || s.content == null}
+                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface py-1.5 pl-1.5 pr-3 text-xs font-medium text-ink transition-colors enabled:hover:border-accent-line enabled:hover:text-foreground disabled:opacity-60"
+                title={s.unavailable_reason ?? s.title ?? "View saved source"}
+              >
+                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-accent-soft font-mono text-xs text-accent">
+                  {i + 1}
+                </span>
+                <span className="max-w-[220px] truncate">{s.title ?? s.source_id}</span>
+                {s.unavailable_reason && <span className="text-ink">Unavailable</span>}
+                {s.linked_jira_key && (
+                  <span className="font-mono text-xs text-muted">{s.linked_jira_key}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

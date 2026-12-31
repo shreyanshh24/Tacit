@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDb, ProjectRow } from "@/lib/db";
+import {operationsDb} from "@/lib/workspaceDb";
+import { openToken } from "@/lib/secretBox";
 import { getSession } from "@/lib/session";
 import { fetchJiraIssueList } from "@/lib/jira";
 
@@ -13,13 +14,11 @@ export async function GET(req: Request) {
     let projectKey = url.searchParams.get("projectKey")?.trim();
 
     // Load the active project for both its Jira key and its stored connection.
-    let project: ProjectRow | undefined;
+
     const session = await getSession();
-    if (session.projectId) {
-      project = getDb()
-        .prepare("SELECT * FROM projects WHERE id = ?")
-        .get(session.projectId) as ProjectRow | undefined;
-    }
+    if (!session.projectId) return NextResponse.json({ issues: [], error: "Select a project." }, { status: 401 });
+    const project=await operationsDb().jira(session.projectId);
+    if(!project) return NextResponse.json({issues:[],error:"Project unavailable."},{status:404});
     if (!projectKey) projectKey = project?.jira_project_key ?? undefined;
 
     if (!projectKey) {
@@ -30,7 +29,7 @@ export async function GET(req: Request) {
     }
 
     const conn = project
-      ? { baseUrl: project.jira_base_url, email: project.jira_email, token: project.jira_token }
+      ? { baseUrl: project.jira_base_url, email: project.jira_email, token: openToken(project.id, project.jira_token) }
       : undefined;
     const issues = await fetchJiraIssueList(projectKey, conn);
     return NextResponse.json({ issues, projectKey: projectKey.toUpperCase() });

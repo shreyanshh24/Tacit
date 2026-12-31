@@ -1,8 +1,10 @@
+import {decisionDb,databaseError} from "@/lib/workspaceDb";
+import {requireProjectId} from "@/lib/projectScope";
 import { NextResponse } from "next/server";
-import { getDb, DecisionRow } from "@/lib/db";
+import {featureDb} from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
 import { runExtractForProject } from "@/lib/ingest";
-import { friendlyGeminiError } from "@/lib/gemini";
+import { friendlyError } from "@/lib/llm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,25 +13,39 @@ export const maxDuration = 300;
 /** List decisions extracted for the active project. */
 export async function GET() {
   const session = await getSession();
-  const db = getDb();
-  const rows = (
-    session.projectId
-      ? db
-          .prepare("SELECT * FROM decisions WHERE project_id = ? ORDER BY ts DESC, id DESC")
-          .all(session.projectId)
-      : db.prepare("SELECT * FROM decisions ORDER BY ts DESC, id DESC").all()
-  ) as DecisionRow[];
-
-  const decisions = rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    decision: r.decision,
-    reasoning: r.reasoning,
-    outcome: r.outcome,
-    ts: r.ts,
-    alternatives: safeParse(r.alternatives),
-    people: safeParse(r.people),
-    source_ids: safeParse(r.source_ids),
+  if (session.projectId === null) return NextResponse.json({ decisions: [] });
+  const features=featureDb();
+  const project=requireProjectId(session.projectId);
+  const store=decisionDb();
+  const data=await Promise.all([store.history(project),store.warnings(project)]).catch(databaseError);
+  if(data instanceof Response) return data;
+  const [rows,warnings]=data;
+  const decisions = await Promise.all(rows.map(async (r) => {
+    const sourceIds = safeParse(r.source_ids);
+    const {sourceReview,sourceReviewState}=await features.decision(project,r.id,sourceIds,r.source_document_id);
+    return {
+      id: r.id,
+      assumptionWarnings: warnings.get(r.id) ?? [],
+      version: r.version,
+      replaces: r.replaces,
+      supersededBy: r.supersededBy,
+      changedBy: r.changedBy,
+      changedByName: r.changedByName,
+      savedByName: r.savedByName,
+      changedAt: r.changedAt,
+      changeReason: r.changeReason,
+      title: r.title,
+      decision: r.decision,
+      reasoning: r.reasoning,
+      outcome: r.outcome,
+      ts: r.ts,
+      alternatives: safeParse(r.alternatives),
+      people: safeParse(r.people),
+      source_ids: sourceIds,
+      source_document_id: r.source_document_id,
+      sourceReview,
+      sourceReviewState,
+    };
   }));
   return NextResponse.json({ decisions });
 }
@@ -45,7 +61,7 @@ export async function POST() {
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: friendlyGeminiError(e) }, { status: 500 });
+    return NextResponse.json({ error: friendlyError(e) }, { status: 500 });
   }
 }
 

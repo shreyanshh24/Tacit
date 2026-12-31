@@ -1,10 +1,14 @@
 "use client";
 
+import Chevron from "@/components/Chevron";
 import { useState } from "react";
 import { useSession } from "./SessionProvider";
+import RequestsBadge from "./RequestsBadge";
+import ProjectSwitcher from "./ProjectSwitcher";
+import ThemePicker from "./ThemePicker";
 
 export default function TopBar() {
-  const { team, member, project, isOwner, setSession, logout } = useSession();
+  const { team, member, project, isOwner, demo, setSession, logout } = useSession();
   const [menu, setMenu] = useState(false);
 
   const initials = (member?.name ?? "?")
@@ -15,82 +19,80 @@ export default function TopBar() {
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-white/[0.06] bg-[#08080a]/80 px-6 backdrop-blur-xl">
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <span className="truncate text-neutral-500">{team?.name}</span>
-        <span className="text-neutral-700">/</span>
-        <button
-          onClick={() => setSession({ projectId: null })}
-          className="flex items-center gap-2 truncate font-medium text-neutral-200 hover:text-amber-300"
-          title="Switch project"
-        >
-          {project?.name}
-        </button>
+    <header className="workspace-topbar">
+      <div className="flex min-w-0 items-center gap-2.5 text-sm">
+        <span className="hidden max-w-40 truncate text-muted sm:block">{team?.name}</span>
+        <span aria-hidden="true" className="hidden text-line-strong sm:block">/</span>
+        <ProjectSwitcher />
         {isOwner && (
-          <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-            owner
+          <span className="workspace-role hidden sm:inline">
+            Owner
           </span>
         )}
         {project?.jira_project_key && (
-          <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-neutral-400">
-            Jira: {project.jira_project_key}
+          <span className="workspace-role hidden font-mono md:inline">
+            {project.jira_project_key}
           </span>
         )}
       </div>
 
-      <div className="relative">
-        <button
-          onClick={() => setMenu((m) => !m)}
-          className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] py-1 pl-1 pr-3 transition-colors hover:border-amber-400/30"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-[11px] font-bold text-[#0a0a0c]">
-            {initials}
-          </span>
-          <span className="text-sm text-neutral-200">{member?.name}</span>
-          <span className={`text-neutral-500 transition-transform ${menu ? "rotate-180" : ""}`}>⌄</span>
-        </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {isOwner && !demo && <RequestsBadge />}
+        <ThemePicker />
+        <div className="relative">
+          <button
+            onClick={() => setMenu((m) => !m)}
+            aria-label={`${member?.name ?? "Member"} account`}
+            aria-expanded={menu}
+            className="workspace-account"
+          >
+            <span className="workspace-avatar">
+              {initials}
+            </span>
+            <span className="hidden max-w-32 truncate text-sm text-foreground sm:inline">{member?.name}</span>
+            <Chevron open={menu} />
+          </button>
 
-        {menu && (
-          <>
-            <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
-            <div className="absolute right-0 top-11 z-20 w-52 overflow-hidden rounded-xl border border-white/10 bg-[#0d0d10] shadow-2xl">
-              <div className="border-b border-white/[0.06] px-4 py-3">
-                <p className="text-sm font-medium text-white">{member?.name}</p>
-                <p className="text-[11px] text-neutral-500">
-                  {member?.role ? `${member.role} · ` : ""}
-                  {team?.name}
-                </p>
+          {menu && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
+              <div className="menu menu-account right-0 top-12">
+                <div className="menu-head">
+                  <p className="text-sm font-medium text-foreground">{member?.name}</p>
+                  <p className="text-xs text-muted">{demo ? team?.name : member?.email}</p>
+                  {(member?.job ?? member?.role) && <p className="text-xs text-muted">{member?.job ?? member?.role}</p>}
+                </div>
+                {demo && <button
+                  onClick={() => {
+                    setMenu(false);
+                    setSession({ memberId: null });
+                  }}
+                  className="menu-item"
+                >
+                  Switch member
+                </button>}
+                <button
+                  onClick={() => {
+                    setMenu(false);
+                    setSession({ projectId: null });
+                  }}
+                  className="menu-item"
+                >
+                  Switch project
+                </button>
+                <button
+                  onClick={() => {
+                    setMenu(false);
+                    logout();
+                  }}
+                  className="menu-item text-danger"
+                >
+                  Log out
+                </button>
               </div>
-              <button
-                onClick={() => {
-                  setMenu(false);
-                  setSession({ memberId: null });
-                }}
-                className="block w-full px-4 py-2.5 text-left text-sm text-neutral-300 hover:bg-white/5"
-              >
-                Switch member
-              </button>
-              <button
-                onClick={() => {
-                  setMenu(false);
-                  setSession({ projectId: null });
-                }}
-                className="block w-full px-4 py-2.5 text-left text-sm text-neutral-300 hover:bg-white/5"
-              >
-                Switch project
-              </button>
-              <button
-                onClick={() => {
-                  setMenu(false);
-                  logout();
-                }}
-                className="block w-full border-t border-white/[0.06] px-4 py-2.5 text-left text-sm text-red-300 hover:bg-red-500/10"
-              >
-                Log out
-              </button>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </header>
   );

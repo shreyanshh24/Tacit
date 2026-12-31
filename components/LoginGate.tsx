@@ -1,15 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Sidebar from "./Sidebar";
+import { useEffect, useState } from "react";
+import Sidebar, { TacitMark } from "./Sidebar";
+import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
+import GoogleSignIn from "./GoogleSignIn";
+import OpenProject from "./OpenProject";
+import ProfileForm from "./ProfileForm";
+import ThemePicker from "./ThemePicker";
 import { useSession, Team, Member, Project } from "./SessionProvider";
 
 export default function LoginGate({ children }: { children: React.ReactNode }) {
-  const { loading, team, member, project, setSession, refresh } = useSession();
+  const { loading, team, member, project, setSession, refresh, demo, logout } = useSession();
 
   if (loading) {
     return <Splash label="Loading Tacit…" />;
+  }
+
+  if (!demo && (!team || !member)) {
+    return (
+      <AuthShell title="Sign in to Tacit" subtitle="Use your Google account to open your private workspace.">
+        <GoogleSignIn />
+      </AuthShell>
+    );
   }
 
   if (!team) {
@@ -37,6 +50,27 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (!demo && !member.job) {
+    return (
+      <AuthShell title="Welcome to Tacit" subtitle="Tell your team who you are. You can change this later.">
+        <ProfileForm name={member.name} action="Continue" onSaved={refresh} />
+        <button className="mt-6 text-xs text-muted underline" onClick={logout}>Sign out</button>
+      </AuthShell>
+    );
+  }
+
+  if (!project && !demo) {
+    return (
+      <AuthShell title="Open a project" subtitle="A project holds what one team has decided. Join your team's, or start one and invite them.">
+        <OpenProject key={member.id} />
+        <div className="mt-8 flex items-center justify-between gap-3 text-sm text-muted">
+          <span className="truncate">{member.email}</span>
+          <button className="shrink-0 underline" onClick={logout}>Sign out</button>
+        </div>
+      </AuthShell>
+    );
+  }
+
   if (!project) {
     return (
       <AuthShell
@@ -52,7 +86,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
 
   // Fully authenticated — render the app shell.
   return (
-    <div className="flex min-h-screen">
+    <div className="workspace-shell">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
@@ -67,11 +101,11 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
 function Splash({ label }: { label: string }) {
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <div className="flex items-center gap-3 text-neutral-500">
+      <div className="flex items-center gap-3 text-muted">
         <span className="flex gap-1">
-          <span className="tacit-dot h-2 w-2 rounded-full bg-amber-400" style={{ animationDelay: "0ms" }} />
-          <span className="tacit-dot h-2 w-2 rounded-full bg-amber-400" style={{ animationDelay: "200ms" }} />
-          <span className="tacit-dot h-2 w-2 rounded-full bg-amber-400" style={{ animationDelay: "400ms" }} />
+          <span className="tacit-dot h-2 w-2 rounded-full bg-accent" style={{ animationDelay: "0ms" }} />
+          <span className="tacit-dot h-2 w-2 rounded-full bg-accent" style={{ animationDelay: "200ms" }} />
+          <span className="tacit-dot h-2 w-2 rounded-full bg-accent" style={{ animationDelay: "400ms" }} />
         </span>
         {label}
       </div>
@@ -86,44 +120,46 @@ function AuthShell({
   onBack,
   children,
 }: {
-  step: number;
+  step?: number;
   title: string;
   subtitle: string;
   onBack?: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-6">
-      <div className="w-full max-w-md tacit-fade">
-        <div className="mb-8 flex items-center gap-2.5">
-          <div className="relative h-8 w-8 rounded-lg bg-gradient-to-br from-amber-300 to-amber-500 shadow-lg shadow-amber-500/20">
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="h-3 w-3 rounded-full bg-[#08080a]" />
+    <div className="auth-shell">
+      <StoneSlot className="stone-auth" />
+      <div className="auth-panel">
+        <div className="mb-8 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <TacitMark />
+            <div>
+              <div className="text-lg font-semibold tracking-tight text-foreground">Tacit</div>
+              <div className="text-xs text-muted">A company that never forgets.</div>
             </div>
           </div>
-          <div>
-            <div className="text-lg font-semibold tracking-tight text-white">Tacit</div>
-            <div className="text-[11px] text-neutral-500">A company that never forgets.</div>
-          </div>
+          <ThemePicker />
         </div>
 
+        {step && <>
         <div className="mb-1 flex items-center gap-2">
           {[1, 2, 3].map((s) => (
             <span
               key={s}
-              className={`h-1 flex-1 rounded-full ${s <= step ? "bg-amber-400" : "bg-white/10"}`}
+              className={`h-1 flex-1 rounded-full ${s <= step ? "bg-accent" : "bg-hover"}`}
             />
           ))}
         </div>
-        <p className="mb-5 text-[11px] uppercase tracking-widest text-neutral-600">Step {step} of 3</p>
+        <p className="mb-5 text-xs text-muted">Step {step} of 3</p>
+        </>}
 
-        <h1 className="text-2xl font-semibold tracking-tight text-white">{title}</h1>
-        <p className="mt-1.5 text-sm text-neutral-400">{subtitle}</p>
+        <h1 className="archive-heading">{title}</h1>
+        <p className="mt-1.5 text-sm text-ink">{subtitle}</p>
 
         <div className="mt-6">{children}</div>
 
         {onBack && (
-          <button onClick={onBack} className="mt-5 text-xs text-neutral-500 hover:text-amber-300">
+          <button onClick={onBack} className="mt-5 text-xs text-muted hover:text-accent">
             ‹ Back
           </button>
         )}
@@ -144,7 +180,7 @@ function PickList<T extends { id: number; name: string }>({
   subtitleFor?: (item: T) => string | null;
 }) {
   if (items.length === 0) {
-    return <p className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-sm text-neutral-500">{emptyLabel}</p>;
+    return <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-muted">{emptyLabel}</p>;
   }
   return (
     <div className="flex flex-col gap-2">
@@ -152,15 +188,15 @@ function PickList<T extends { id: number; name: string }>({
         <button
           key={item.id}
           onClick={() => onPick(item)}
-          className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-4 py-3 text-left transition-colors hover:border-amber-400/40 hover:bg-amber-400/[0.05]"
+          className="flex items-center justify-between rounded-xl border border-line bg-surface px-4 py-3 text-left transition-colors hover:border-accent-line hover:bg-accent-soft"
         >
           <span>
-            <span className="block text-sm font-medium text-neutral-100">{item.name}</span>
+            <span className="block text-sm font-medium text-foreground">{item.name}</span>
             {subtitleFor && subtitleFor(item) && (
-              <span className="block text-[11px] text-neutral-500">{subtitleFor(item)}</span>
+              <span className="block text-xs text-muted">{subtitleFor(item)}</span>
             )}
           </span>
-          <span className="text-neutral-600">›</span>
+          <span className="text-muted">›</span>
         </button>
       ))}
     </div>
@@ -193,12 +229,12 @@ function CreateRow({
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && go()}
         placeholder={placeholder}
-        className="flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+        className="field flex-1"
       />
       <button
         onClick={go}
         disabled={!name.trim() || busy}
-        className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#0a0a0c] transition-opacity hover:bg-amber-300 disabled:opacity-40"
+        className="button-main"
       >
         {busy ? "…" : "Create"}
       </button>
@@ -210,14 +246,14 @@ function CreateRow({
 
 function TeamStep({ onPick }: { onPick: (t: Team) => void }) {
   const [teams, setTeams] = useState<Team[]>([]);
-  const load = useCallback(async () => {
-    const res = await fetch("/api/teams");
-    const data = await res.json();
-    setTeams(data.teams ?? []);
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/teams", { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setTeams(data.teams ?? []))
+      .catch(() => { if (!controller.signal.aborted) setTeams([]); });
+    return () => controller.abort();
+  }, []);
 
   return (
     <>
@@ -245,14 +281,14 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
   const [name, setName] = useState("");
   const [role, setRole] = useState("Engineer");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/teams/${team.id}/members`);
-    const data = await res.json();
-    setMembers(data.members ?? []);
-  }, [team.id]);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch(`/api/teams/${team.id}/members`, { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setMembers(data.members ?? []))
+      .catch(() => { if (!controller.signal.aborted) setMembers([]); });
+    return () => controller.abort();
+  }, [team.id]);
 
   const isFirst = members.length === 0;
 
@@ -286,14 +322,14 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}
           placeholder="Your name"
-          className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-amber-400/40"
+          className="field"
         />
         <div className="flex gap-2">
           <select
             value={isFirst ? "Admin" : role}
             onChange={(e) => setRole(e.target.value)}
             disabled={isFirst}
-            className="flex-1 rounded-lg border border-white/10 bg-[#0d0d10] px-3 py-2 text-sm text-white outline-none focus:border-amber-400/40 disabled:opacity-60"
+            className="field flex-1 disabled:opacity-60"
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -304,13 +340,13 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
           <button
             onClick={create}
             disabled={!name.trim() || busy}
-            className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#0a0a0c] transition-opacity hover:bg-amber-300 disabled:opacity-40"
+            className="button-main"
           >
             {busy ? "…" : "Add"}
           </button>
         </div>
         {isFirst && (
-          <p className="text-[11px] text-neutral-600">
+          <p className="text-xs text-muted">
             The first member becomes the team Admin.
           </p>
         )}
@@ -328,14 +364,14 @@ function ProjectStep({
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingSample, setLoadingSample] = useState(false);
-  const load = useCallback(async () => {
-    const res = await fetch("/api/projects");
-    const data = await res.json();
-    setProjects(data.projects ?? []);
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetch("/api/projects", { signal: controller.signal })
+      .then(res => res.json())
+      .then(data => setProjects(data.projects ?? []))
+      .catch(() => { if (!controller.signal.aborted) setProjects([]); });
+    return () => controller.abort();
+  }, []);
 
   async function loadSample() {
     if (loadingSample) return;
@@ -376,11 +412,11 @@ function ProjectStep({
       <button
         onClick={loadSample}
         disabled={loadingSample}
-        className="mt-4 w-full rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-2.5 text-sm text-amber-200 transition-colors hover:bg-amber-400/[0.12] disabled:opacity-50"
+        className="mt-4 w-full rounded-xl border border-accent-line bg-accent-soft px-4 py-2.5 text-sm text-accent transition-colors hover:bg-hover disabled:opacity-50"
       >
         {loadingSample ? "Loading sample (embedding + extracting)…" : "✦ Load NimbusPay sample project"}
       </button>
-      <p className="mt-2 text-[11px] text-neutral-600">
+      <p className="mt-2 text-xs text-muted">
         The sample is a self-contained demo dataset. New projects start empty and fill from
         your Jira imports and captured docs.
       </p>

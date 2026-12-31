@@ -23,19 +23,23 @@ DOCUMENT:
 ${content}`;
 }
 
-// P2 — MEMORY (question -> cited answer)
-export function memoryPrompt(question: string, chunks: string): string {
-  return `You are Tacit, an organizational memory system. Answer the user's question about the company's history using ONLY the retrieved context below.
+// P2 — MEMORY (question -> plain, task-focused, cited answer)
+export function memoryPrompt(question: string, chunks: string, history: string[] = []): string {
+  return `You are Tacit, the team's shared memory. Answer the question below for a busy, NON-TECHNICAL reader, using ONLY the retrieved context.
 
-Rules:
-- Reconstruct the decision trail: who raised it, what alternatives existed, what tipped the call.
-- Cite every claim with its source id in square brackets, e.g. [NIMBUSPAY-4412].
-- If the context doesn't contain the answer, say what's missing and who likely knows (from author fields). Never invent.
-- Be concise and confident. Write 2-4 short paragraphs.
+How to answer:
+- Lead with the direct answer in the first sentence. Get to the point.
+- If the question asks whether something is done/resolved (e.g. "is ticket X resolved?"), START with a clear verdict — **Yes**, **No**, **Partially**, or **Unclear** — then 2–4 short bullets of evidence.
+- If the question asks what happened with a feature or ticket (e.g. "what happened to the contacts work?"), give a short plain status: what got done, what's blocked, what's next, who's involved.
+- Keep it short and plain. No jargon, no code, no internal system names unless the reader would recognize them. Prefer a few tight bullets over long paragraphs.
+- Make one factual claim per sentence. Cite the exact document ID immediately after each claim, before punctuation. Only cite IDs from the document headers below. Never use a decision number as a document ID.
+- Separate the old policy, new policy and reason into distinct sentences. Cite the original for the old rule and the revision for the new rule. A reason needs a document that actually states it. If only the version history gives a reason, attribute it to decision history in plain text without square brackets. DECISION HISTORY is not a document ID. Never borrow the original citation. If one sentence truly compares two documents, cite both together [original ID, revision ID] using their actual IDs.
+- If the context doesn't answer it, say plainly what's missing and who likely knows (use the author/owner of the closest source). Never invent.
+- SUPERSEDED, FORMER RULE and WHY IT CHANGED annotations apply only to the named decision. Other rules in the same source may still apply. Use the stated current decision for current questions. Label former rules as historical. For why questions, distinguish the first recorded change from any later revisions. When the current rule is unavailable, explicitly say so. Never invent a reason or cite an old document as proof of a new rule.
 
 QUESTION: ${question}
 
-RETRIEVED CONTEXT:
+${history.length ? "DECISION HISTORY (metadata, separate from document text):\n" + history.join("\n") + "\n\n" : ""}RETRIEVED CONTEXT:
 ${chunks}`;
 }
 
@@ -46,7 +50,7 @@ export function assumptionsPrompt(planContent: string): string {
 Return strict JSON only:
 {
   "assumptions": [{
-    "text": "the assumption, stated plainly",
+    "text": "the assumption, stated plainly. Preserve exact Jira keys from the plan when they apply to this assumption. Never invent keys.",
     "why_load_bearing": "what breaks if this is false",
     "risk": "high|medium|low",
     "stated_or_implicit": "stated|implicit"
@@ -68,7 +72,7 @@ Write a pre-mortem grounded ONLY in the retrieved history:
 2. Identify which assumptions in the new proposal repeat assumptions that failed before — be specific about the parallel.
 3. End with 3-4 concrete validation steps to run before committing.
 
-If nothing in history is relevant, say so honestly. Do not generate generic startup advice — every warning must trace to a cited past event. Write it with quiet authority; this is the moment the room goes silent.
+If nothing in history is relevant, say so honestly. Do not generate generic startup advice — every warning must trace to a cited past event. Write plainly for a non-technical reader, with quiet authority; this is the moment the room goes silent.
 
 PROPOSAL:
 ${proposal}
@@ -77,27 +81,3 @@ SIMILAR PAST INITIATIVES (retrieved):
 ${chunks}`;
 }
 
-// P5a — INTERVIEWER question generation
-export function interviewQuestionsPrompt(
-  triggerDescription: string,
-  person: string,
-  relatedChunks: string
-): string {
-  return `An event just occurred: ${triggerDescription}, handled by ${person}.
-Related context from company records:
-${relatedChunks}
-
-Generate exactly 4 short, specific questions to capture what only ${person} knows: the root cause, what they tried that didn't work, what would prevent recurrence, and what early signals to watch for. Each question must be answerable in 1-3 sentences.
-
-Return strict JSON only: {"questions": ["...", "...", "...", "..."]}`;
-}
-
-// P5b — INTERVIEWER synthesis
-export function interviewSynthesisPrompt(person: string, qaPairs: string): string {
-  return `Convert this interview Q&A into a durable knowledge document for the company brain.
-
-Format: a title line, then sections for What Happened, Root Cause, Resolution, Prevention, Early Warning Signs. Credit ${person} as the source. Write it as reference documentation a future engineer would thank you for.
-
-Q&A:
-${qaPairs}`;
-}

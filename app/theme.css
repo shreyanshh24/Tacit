@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#d2e3ef, #151416);
+  --foreground: light-dark(#0f2233, #f4f0ea);
+  --ink: light-dark(#2c4256, #d5d0c9);
+  --ink-muted: light-dark(#435a6e, #aaa4a0);
+  --surface: light-dark(#eaf3f9, #1f1d21);
+  --rail: light-dark(#c2d7e6, #100f11);
+  --inset: light-dark(#c5d9e7, #0f0e10);
+  --hover: light-dark(#b7cfe0, #2b282d);
+  --line: light-dark(#aec7d9, #353238);
+  --line-strong: light-dark(#64829a, #746e77);
+  --accent: light-dark(#17527c, #a9cbdc);
+  --accent-hover: light-dark(#0c3a5c, #cfe4ee);
+  --accent-ink: light-dark(#ffffff, #121a1f);
+  --accent-soft: light-dark(#b9d5e8, #24313a);
+  --accent-line: light-dark(#6c9cbd, #4d6675);
+  --success: light-dark(#1a5535, #9ed1b0);
+  --danger: light-dark(#97270f, #ff9a80);
+  --warning: light-dark(#6b4303, #ecc27c);
+  --info: light-dark(#17527c, #a9cbdc);
+  --note: light-dark(#643a5a, #d9b3c6);
+  --field: light-dark(#f5fafd, #0f0e10);
+  --scrim: light-dark(#0f223352, #0009);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-surface: var(--surface);
+  --color-rail: var(--rail);
+  --color-inset: var(--inset);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-note: var(--note);
+  --color-scrim: var(--scrim);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --text-xs: .875rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.55;
+}
+
+/* Tells the shader which theme is on. */
+.stone { color: light-dark(#000, #fff); }

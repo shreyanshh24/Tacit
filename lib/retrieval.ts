@@ -1,4 +1,9 @@
-import { getDb, DocumentRow } from "./db";
+import {usingPostgres} from "./databaseMode";
+import { cosineSimilarity } from "./vectorMath.mjs";
+import type { RetrievalPool } from "./retrievalPool";
+import { memoryDb } from "./workspaceDb";
+import { requireProjectId } from "./projectScope";
+import {retrievalPool} from "./workspaceDb";
 import { embed } from "./embeddings";
 
 export interface RetrievedDoc {
@@ -14,29 +19,23 @@ export interface RetrievedDoc {
   linked_jira_url: string | null;
 }
 
-/** Cosine similarity. Vectors from embed() are normalized, so this is a dot
- *  product, but we normalize defensively in case a raw vector sneaks in. */
-export function cosineSimilarity(a: number[], b: number[]): number {
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  if (na === 0 || nb === 0) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
+export { cosineSimilarity };
 
-/** Brute-force vector search over documents (optionally scoped to a project). */
+
+
+/** Brute-force vector search over one project's documents. */
 export async function search(
   query: string,
   topK = 8,
   projectId?: number | null
 ): Promise<RetrievedDoc[]> {
+  if (projectId == null) return [];
   const queryVec = await embed(query);
-  return searchWithVector(queryVec, topK, projectId);
+  if (!usingPostgres() && process.env.TACIT_RETRIEVAL_WORKERS === "1") {
+
+    return searchInPool(retrievalPool(), queryVec, topK, projectId);
+  }
+  return memoryDb().search(requireProjectId(projectId),queryVec,topK);
 }
 
 /**
@@ -56,43 +55,33 @@ export function searchWithVector(
   topK = 8,
   projectId?: number | null
 ): RetrievedDoc[] {
-  const db = getDb();
-  const rows = (
-    projectId != null
-      ? db
-          .prepare(
-            "SELECT * FROM documents WHERE embedding IS NOT NULL AND project_id = ?"
-          )
-          .all(projectId)
-      : db.prepare("SELECT * FROM documents WHERE embedding IS NOT NULL").all()
-  ) as DocumentRow[];
-
-  const scored = rows.map((row) => {
-    const vec = JSON.parse(row.embedding as string) as number[];
-    return {
-      id: row.id,
-      source: row.source,
-      source_id: row.source_id,
-      author: row.author,
-      ts: row.ts,
-      title: row.title,
-      content: row.content,
-      score: cosineSimilarity(queryVec, vec),
-      linked_jira_key: row.linked_jira_key ?? null,
-      linked_jira_url: row.linked_jira_url ?? null,
-    };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK);
+  if (projectId == null) return [];
+  const store=memoryDb();
+  if(!("searchSync" in store)) throw Error("Synchronous search requires SQLite");
+  return store.searchSync(requireProjectId(projectId),queryVec,topK);
 }
 
-/** Format retrieved docs into a context block for the LLM prompts. */
-export function formatChunks(docs: RetrievedDoc[]): string {
+export async function searchInPool(reader: RetrievalPool, vector: number[], limit: number, project: number) {
+  const store=memoryDb();
+  if(!("workerSearch" in store)) return store.search(requireProjectId(project),vector,limit);
+  return store.workerSearch(requireProjectId(project),vector,limit,()=>reader.rank(vector,limit,project));
+}
+
+/**
+ * Format retrieved docs into a context block for the LLM prompts. `notes`, keyed
+ * by document id, injects a per-source annotation (e.g. a supersession warning)
+ * directly above that source's content so the model sees it in context.
+ */
+export function formatChunks(
+  docs: RetrievedDoc[],
+  notes?: Map<number, string>
+): string {
   return docs
     .map((d) => {
       const jira = d.linked_jira_key ? ` [linked Jira: ${d.linked_jira_key}]` : "";
-      return `[${d.source_id ?? d.id}] (${d.title ?? "untitled"} — ${d.author ?? "unknown"}, ${d.ts ?? "n/a"})${jira}\n${d.content}`;
+      const header = `[${d.source_id ?? d.id}] (${d.title ?? "untitled"} — ${d.author ?? "unknown"}, ${d.ts ?? "n/a"})${jira}`;
+      const note = notes?.get(d.id);
+      return `${header}${note ? `\n${note}` : ""}\n${d.content}`;
     })
     .join("\n\n---\n\n");
 }

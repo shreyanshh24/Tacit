@@ -1,9 +1,13 @@
 import fs from "fs";
 import path from "path";
-import { getDb } from "./db";
-import { embed } from "./embeddings";
-import { generateJSON } from "./gemini";
+import { createHash } from "node:crypto";
+import type { DocumentRow } from "./db";
+import { embed, encodeEmbedding } from "./embeddings";
+import { generateJSON } from "./llm";
 import { extractionPrompt } from "./prompts";
+
+import {decisionDb,memoryDb} from "./workspaceDb";
+import {requireProjectId,type ProjectId} from "./projectScope";
 
 interface SeedDoc {
   source: string;
@@ -31,161 +35,102 @@ function loadSeed(): Seed {
   return JSON.parse(fs.readFileSync(p, "utf-8"));
 }
 
-/**
- * Idempotent: wipe documents + interviews, reload seed docs with embeddings,
- * and create pending interview rows from triggers.
- */
-export async function runIngest(): Promise<{
-  documents: number;
-  interviews: number;
-}> {
-  const db = getDb();
-  const seed = loadSeed();
-
-  db.exec("DELETE FROM documents; DELETE FROM interviews;");
-
-  const insertDoc = db.prepare(
-    `INSERT INTO documents (source, source_id, author, ts, title, content, embedding)
-     VALUES (@source, @source_id, @author, @ts, @title, @content, @embedding)`
-  );
-
-  for (const doc of seed.documents) {
-    const embedding = JSON.stringify(await embed(`${doc.title}\n${doc.content}`));
-    insertDoc.run({ ...doc, embedding });
+/** Add missing demo examples to this project without replacing its history. */
+export async function runIngest(project:ProjectId) {
+  requireProjectId(project);
+  const prepared=[];
+  for(const doc of loadSeed().documents){
+    const embedding=encodeEmbedding(await embed(doc.title+"\n"+doc.content));
+    prepared.push({...doc,embedding});
   }
+  return {documents:await memoryDb().seed(project,prepared),interviews:0};
+}
 
-  const insertInterview = db.prepare(
-    `INSERT INTO interviews (trigger_type, trigger_ref, person, questions, answers, status)
-     VALUES (@trigger_type, @trigger_ref, @person, '[]', '[]', 'pending')`
-  );
-  for (const t of seed.interview_triggers) {
-    insertInterview.run(t);
-  }
+function textField(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
 
+function parseExtractedDecision(value: unknown) {
+  if (!value || typeof value !== "object") throw new Error("Invalid decision extraction response.");
+  const result = value as Record<string, unknown>;
+  if (result.has_decision === false) return null;
+  const decision = textField(result.decision);
+  if (result.has_decision !== true || !decision) throw new Error("Decision extraction returned no decision text.");
   return {
-    documents: seed.documents.length,
-    interviews: seed.interview_triggers.length,
+    title: textField(result.title),
+    decision,
+    reasoning: textField(result.reasoning),
+    alternatives: JSON.stringify(Array.isArray(result.alternatives) ? result.alternatives : []),
+    people: JSON.stringify(Array.isArray(result.people) ? result.people : []),
+    outcome: textField(result.outcome) ?? "unknown",
   };
 }
 
-/**
- * Run the extraction prompt over every document, storing found decisions.
- * Idempotent: clears the decisions table first.
- */
-export async function runExtract(): Promise<{ decisions: number }> {
-  const db = getDb();
-  db.exec("DELETE FROM decisions;");
 
-  const docs = db
-    .prepare("SELECT * FROM documents")
-    .all() as { source_id: string; ts: string; content: string }[];
+type ExtractionDocument = Pick<DocumentRow, "id" | "source" | "source_id" | "ts" | "content">;
 
-  const insertDecision = db.prepare(
-    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids)
-     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids)`
-  );
+// Share only unfinished model work. Every caller still verifies eligibility
+// and deduplicates inside its own transaction before saving.
+const pending = new Map<string, Promise<unknown>>();
 
-  let count = 0;
-  for (const doc of docs) {
-    try {
-      const result = await generateJSON(extractionPrompt(doc.content));
-      if (result && result.has_decision) {
-        insertDecision.run({
-          title: result.title ?? null,
-          decision: result.decision ?? null,
-          reasoning: result.reasoning ?? null,
-          alternatives: JSON.stringify(result.alternatives ?? []),
-          people: JSON.stringify(result.people ?? []),
-          outcome: result.outcome ?? "unknown",
-          ts: doc.ts ?? null,
-          source_ids: JSON.stringify([doc.source_id]),
-        });
-        count++;
-      }
-    } catch (e) {
-      console.error(`Extraction failed for ${doc.source_id}:`, e);
-    }
-  }
-
-  return { decisions: count };
-}
-
-/** Run extraction over one project's documents, tagging decisions with it. */
+/** Add discoveries and leave existing decision rows and their reviews intact. */
 export async function runExtractForProject(
   projectId: number
-): Promise<{ decisions: number }> {
-  const db = getDb();
-  db.prepare("DELETE FROM decisions WHERE project_id = ?").run(projectId);
-
-  const docs = db
-    .prepare("SELECT source_id, ts, content FROM documents WHERE project_id = ?")
-    .all(projectId) as { source_id: string; ts: string; content: string }[];
-
-  const insertDecision = db.prepare(
-    `INSERT INTO decisions (title, decision, reasoning, alternatives, people, outcome, ts, source_ids, project_id)
-     VALUES (@title, @decision, @reasoning, @alternatives, @people, @outcome, @ts, @source_ids, @project_id)`
-  );
-
-  let count = 0;
-  for (const doc of docs) {
+): Promise<{ decisions: number; failed: number; skipped: number }> {
+  const project=requireProjectId(projectId);
+  const store=decisionDb();
+  const docs = await memoryDb().extraction(project);
+  const counts = { decisions: 0, failed: 0, skipped: 0 };
+  const started = performance.now();
+  let calls = 0;
+  const queue = docs.values();
+  async function worker() {
+    for (const doc of queue) await extract(doc);
+  }
+  async function extract(doc: ExtractionDocument) {
+    const sourceId = doc.source_id?.trim() ? doc.source_id : null;
+    const sourceRef = sourceId ?? String(doc.id);
+    const sourceKey = JSON.stringify([doc.source, sourceId, sourceId === null ? doc.id : null]);
+    const hash = createHash("sha256").update(doc.content).digest("hex");
     try {
-      const result = await generateJSON(extractionPrompt(doc.content));
-      if (result && result.has_decision) {
-        insertDecision.run({
-          title: result.title ?? null,
-          decision: result.decision ?? null,
-          reasoning: result.reasoning ?? null,
-          alternatives: JSON.stringify(result.alternatives ?? []),
-          people: JSON.stringify(result.people ?? []),
-          outcome: result.outcome ?? "unknown",
-          ts: doc.ts ?? null,
-          source_ids: JSON.stringify([doc.source_id]),
-          project_id: projectId,
-        });
-        count++;
+      if (await store.processed(project,sourceKey,hash)) {
+        counts.skipped++;
+        return;
       }
+      const key = JSON.stringify([projectId, doc.id, sourceKey, hash]);
+      let request = pending.get(key);
+      if (!request) {
+        calls++;
+        request = generateJSON(extractionPrompt(doc.content)).finally(() => pending.delete(key));
+        pending.set(key, request);
+      }
+      const extracted = parseExtractedDecision(await request);
+      counts[await store.extract(project,doc,sourceRef,sourceKey,hash,extracted)]++;
     } catch (e) {
-      console.error(`Extraction failed for ${doc.source_id}:`, e);
+      counts.failed++;
+      console.error(`Decision extraction failed for project ${projectId}, document ${doc.id}:`, e);
     }
   }
-  return { decisions: count };
+  // Share the iterator so each worker takes the next available document.
+  // Model calls overlap, while the store still rechecks each source.
+  await Promise.all([worker(), worker()]);
+  if (process.env.NODE_ENV === "development") {
+    console.info("[tacit] extraction", { ...counts, calls, totalMs: Math.round(performance.now() - started) });
+  }
+  return counts;
 }
 
 /**
- * Load the NimbusPay sample dataset into a specific project (its own isolated
- * memory), replacing any prior sample data for that project.
+ * Load the NimbusPay sample documents and add newly discovered decisions.
  */
 export async function loadSampleIntoProject(
   projectId: number
 ): Promise<{ documents: number; interviews: number; decisions: number }> {
-  const db = getDb();
-  const seed = loadSeed();
-
-  db.prepare("DELETE FROM documents WHERE project_id = ?").run(projectId);
-  db.prepare("DELETE FROM interviews WHERE project_id = ?").run(projectId);
-  db.prepare("DELETE FROM decisions WHERE project_id = ?").run(projectId);
-
-  const insertDoc = db.prepare(
-    `INSERT INTO documents (source, source_id, author, ts, title, content, embedding, project_id)
-     VALUES (@source, @source_id, @author, @ts, @title, @content, @embedding, @project_id)`
-  );
-  for (const doc of seed.documents) {
-    const embedding = JSON.stringify(await embed(`${doc.title}\n${doc.content}`));
-    insertDoc.run({ ...doc, embedding, project_id: projectId });
-  }
-
-  const insertInterview = db.prepare(
-    `INSERT INTO interviews (trigger_type, trigger_ref, person, questions, answers, status, project_id)
-     VALUES (@trigger_type, @trigger_ref, @person, '[]', '[]', 'pending', @project_id)`
-  );
-  for (const t of seed.interview_triggers) {
-    insertInterview.run({ ...t, project_id: projectId });
-  }
-
+  const sample=await runIngest(requireProjectId(projectId));
   const ext = await runExtractForProject(projectId);
   return {
-    documents: seed.documents.length,
-    interviews: seed.interview_triggers.length,
+    documents: sample.documents,
+    interviews: 0,
     decisions: ext.decisions,
   };
 }

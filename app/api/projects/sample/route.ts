@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDb, ProjectRow } from "@/lib/db";
+import {featureDb, teamDb} from "@/lib/workspaceDb";
+import { mayCreateProjects } from "@/lib/hosted";
 import { getSession, writeSession } from "@/lib/session";
 import { loadSampleIntoProject } from "@/lib/ingest";
 
@@ -19,28 +20,17 @@ export async function POST() {
       );
     }
 
-    const db = getDb();
-    let project = db
-      .prepare("SELECT * FROM projects WHERE team_id = ? AND name = ?")
-      .get(session.teamId, SAMPLE_NAME) as ProjectRow | undefined;
-
-    if (!project) {
-      const res = db
-        .prepare(
-          "INSERT INTO projects (team_id, name, owner_member_id) VALUES (?, ?, ?)"
-        )
-        .run(session.teamId, SAMPLE_NAME, session.memberId);
-      project = db
-        .prepare("SELECT * FROM projects WHERE id = ?")
-        .get(Number(res.lastInsertRowid)) as ProjectRow;
-    }
-
+    const home = await teamDb().home(session.memberId);
+    if (!home) throw new Error("Invalid membership");
+    if (!mayCreateProjects(home.email))
+      return NextResponse.json({ error: "Ask the owner of a project for its code, then join it." }, { status: 403 });
+    const project=await featureDb().sample(home.teamId,home.memberId,SAMPLE_NAME);
     const result = await loadSampleIntoProject(project.id);
 
     // Switch the session to the freshly loaded sample project.
     await writeSession({
-      teamId: session.teamId,
-      memberId: session.memberId,
+      teamId: home.teamId,
+      memberId: home.memberId,
       projectId: project.id,
     });
 
