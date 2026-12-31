@@ -180,22 +180,17 @@ export default function ChatPage() {
     [refresh]
   );
 
-  // Open the linked conversation when arriving from Needs Review.
+  // Start with a new chat unless a link names a conversation.
   useEffect(() => {
-    let cancelled = false;
     (async () => {
       const conversationId = Number(new URLSearchParams(window.location.search).get("conversation"));
       if (Number.isSafeInteger(conversationId) && conversationId > 0) {
         const anchor = reviewTargetId(window.location.search, window.location.hash, "answer");
         openConversation(conversationId, anchor);
-        await loadConversations();
-        return;
       }
-      const list = await loadConversations();
-      if (!cancelled && list[0]) openConversation(list[0].id);
+      await loadConversations();
     })();
     return () => {
-      cancelled = true;
       if (pollRef.current) clearTimeout(pollRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
