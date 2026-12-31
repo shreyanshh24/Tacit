@@ -32,7 +32,8 @@ import {
   latestTranscriptIn,
 } from "../transcripts";
 import { parseJsonLoose } from "../llm";
-import { scrumPrompt, testerPrompt, prSecurityPrompt } from "./prompts";
+import { scrumPrompt, testerPrompt } from "./prompts";
+import { reviewSecurity } from "./securityReview";
 import {decisionDb,operationsDb} from "@/lib/workspaceDb";
 import {requireProjectId} from "@/lib/projectScope";
 import { extractScrumTickets, normalizeScrumTicket } from "./scrumDecisionMemory";
@@ -667,24 +668,19 @@ async function executeInRepository(
         // so it returns a JSON result instead of planning file reads.
         const provider = process.env.AGENT_PROVIDER ?? "claude";
         // This model writes the public comment, so it gets no private project memory.
-        const prompt = prSecurityPrompt({
+        const review = await reviewSecurity({
           prNumber,
           branch: headBranch,
           diff,
           inlineOnly: provider !== "claude",
+          phase: message => log.phase(message),
+          checkpoint,
+          ask: async prompt => extractJson(await runAgentProvider(prompt, workdir, log, undefined, provider, true)),
         });
-        await checkpoint();
-        const result = await runAgentProvider(prompt, workdir, log, undefined, provider, true);
-        const parsed = extractJson(result);
 
         // Structured finding cards for the non-technical live view.
         const steps = makeStepTracker(log.progress);
-        const findings: {
-          title?: string;
-          severity?: string;
-          location?: string;
-          detail?: string;
-        }[] = Array.isArray(parsed?.findings) ? parsed.findings : [];
+        const { findings } = review;
         if (findings.length) {
           findings.forEach((f, i) => {
             const sev = String(f?.severity || "").toLowerCase();
@@ -709,26 +705,17 @@ async function executeInRepository(
         } else {
           steps.set({
             id: "clean",
-            label: "No vulnerabilities found",
+            label: review.partial ? "Partial review" : "No vulnerabilities found",
             status: "done",
-            detail: "The diff looks clean.",
-            tone: "green",
+            detail: review.partial ? review.summary : "Every changed file was read.",
+            tone: review.partial ? "amber" : "green",
           });
         }
 
-        const comment = resolveComment(parsed, result);
-        let pr_ref: string | null = null;
-        if (comment) {
-          log.phase(`Posting the security review to PR #${prNumber}`);
-          await checkpoint();
-          await prComment(prNumber, comment, repo);
-          pr_ref = String(prNumber);
-        }
-        return {
-          result: structuredResult(parsed, result),
-          jira_ref: null,
-          pr_ref,
-        };
+        log.phase(`Posting the security review to PR #${prNumber}`);
+        await checkpoint();
+        await prComment(prNumber, review.comment, repo);
+        return { result: review, jira_ref: null, pr_ref: String(prNumber) };
       } finally {
         cleanupWorkdir(workdir);
       }
