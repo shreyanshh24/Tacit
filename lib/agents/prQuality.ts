@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentProvider } from "./provider";
+import { qualityDecisionContext } from "./prompts";
 import { runQualityTests, testCandidates } from "./qualityTests";
 
 const instructions = `You are Tacit's PR Quality reviewer. Evaluate only the supplied diff.
@@ -38,7 +39,8 @@ async function askAntigravity(task: string, data: object) {
 }
 
 export async function reviewQuality(repo: string, config: {repo?:string; prNumber?:number}, phase: (message:string)=>void,
-  checkpoint:()=>Promise<void>=async()=>{}) {
+  checkpoint:()=>Promise<void>=async()=>{},
+  savedDecisions: Parameters<typeof qualityDecisionContext>[0] = []) {
   const number = config.prNumber;
   if (config.repo !== repo || !number || !Number.isSafeInteger(number) || number < 1)
     throw new Error("Select a pull request from the current repository.");
@@ -58,6 +60,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     throw new Error("AGENT_PROVIDER must be claude or antigravity");
   const local = configured === "antigravity";
   const provider = local ? "Antigravity" : "Gemini";
+  const { guidance, decisions } = qualityDecisionContext(savedDecisions);
   const trusted = local && process.env.TACIT_TRUSTED_PR === repo+"@"+start.head;
   const checkRevision = async () => {
     const latest = await revision(number);
@@ -89,8 +92,8 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     await checkpoint();
     phase("Reviewing the diff with "+provider);
     const review = local ? await askAntigravity(instructions +
-      "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass.",
-      {diff,tests:tests ?? null}) : await generateJSON(JSON.stringify({diff}), instructions).catch(() => {
+      "\nAccount for the supplied local results. Flag failures in the summary. Do not assume new behavior is intended or recommend weakening tests to make them pass." + guidance,
+      decisions.length ? {diff,tests:tests ?? null,decisions} : {diff,tests:tests ?? null}) : await generateJSON(JSON.stringify(decisions.length ? {diff,decisions} : {diff}), instructions + guidance).catch(() => {
       throw new Error("Gemini review failed. Check GOOGLE_API_KEY, model and quota.");
     });
     const summary = line(review?.summary);

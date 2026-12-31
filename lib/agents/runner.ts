@@ -601,8 +601,20 @@ async function executeInRepository(
       }
     }
 
-    case "pr_quality":
-      return reviewQuality(repo, config, message => log.phase(message),checkpoint);
+    case "pr_quality": {
+      // Decision-aware review: derive ticket keys from the selected PR (title and
+      // head branch only, never the diff), exactly like PR Security, and load the
+      // project's current decisions so the reviewer can flag contradictions.
+      // TACIT_PR_QUALITY_DECISIONS=off is a live kill switch; with no matching
+      // decisions the review is unchanged.
+      let savedDecisions: Awaited<ReturnType<typeof loadDecisionContext>> = [];
+      const prNumber = Number(config.prNumber) || 0;
+      if (prNumber && (process.env.TACIT_PR_QUALITY_DECISIONS ?? "on").toLowerCase() !== "off") {
+        const pr = (await listOpenPRs(repo)).find(p => p.number === prNumber);
+        if (pr) savedDecisions = await loadDecisionContext(agent, extractScrumTickets(`${pr.title}\n${pr.headRefName}`), log);
+      }
+      return reviewQuality(repo, config, message => log.phase(message), checkpoint, savedDecisions);
+    }
     case "pr_security": {
       const baseBranch = String(
         config.baseBranch || config.branch || "main"
