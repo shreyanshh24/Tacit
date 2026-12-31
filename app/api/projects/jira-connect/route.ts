@@ -22,7 +22,7 @@ export async function GET() {
     connected: !!(project?.jira_base_url && project?.jira_email && project?.jira_token),
     isOwner,
     jira_base_url: project?.jira_base_url ?? null,
-    jira_email: project?.jira_email ?? null,
+    jira_email: isOwner ? project.jira_email : null,
     jira_project_key: project?.jira_project_key ?? null,
   });
 }

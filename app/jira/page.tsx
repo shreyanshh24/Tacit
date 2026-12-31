@@ -65,7 +65,7 @@ export default function JiraPage() {
         </div>
         {status?.jira_base_url && (
           <p className="mt-2 text-xs text-muted">
-            {status.jira_base_url} · {status.jira_email}
+            {[status.jira_base_url, status.jira_email].filter(Boolean).join(" · ")}
           </p>
         )}
       </div>

@@ -121,7 +121,7 @@ async function runMode(workers) {
   if(postgres&&!vectorChat) url=await restartProbe(url);
   if (env.EVAL_USAGE) env.EVAL_DB = join(dir,"data","tacit.db");
   const tests = spawn(process.execPath,[resolve("node_modules/@playwright/test/cli.js"),"test",
-    "--config=e2e/playwright.config.ts",...(live ? ["liveChat.spec.ts"] : postgres ? ["stability.spec.ts"] : process.argv.slice(2))],{
+    "--config=e2e/playwright.config.ts",...(live ? ["liveChat.spec.ts"] : postgres ? ["stability.spec.ts","teamAccess.spec.ts"] : process.argv.slice(2))],{
     stdio:"inherit",env:{...env, EVAL_WORKERS:workers, TEST_URL:url, CI:process.env.CI}
   });
   return (await once(tests,"exit"))[0] ?? 1;

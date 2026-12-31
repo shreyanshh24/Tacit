@@ -29,8 +29,8 @@ test("both adapters preserve login identity, expiry, revocation, one-shot challe
       assert.equal(await s.claim("browser","nonce",101),false);
       await s.login("sub","a@example.com","A","old","new",100,300);
       assert.equal(await s.session("old",101),null);
-      assert.equal(await s.select("new",{...scope,projectId:2},101),false);
-      assert.equal(await s.select("new",scope,101),true);
+      assert.equal(await s.select("new",2,101),false);
+      assert.equal(await s.select("new",1,101),true);
       assert.deepEqual(await s.session("new",101),scope);
       assert.ok(!("jira_token" in (await s.hydrate(scope)).project!));
       await s.revoke("new");

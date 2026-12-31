@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import {featureDb} from "@/lib/workspaceDb";
+import {featureDb, teamDb} from "@/lib/workspaceDb";
 import { getSession, writeSession } from "@/lib/session";
 import { loadSampleIntoProject } from "@/lib/ingest";
 
@@ -19,13 +19,15 @@ export async function POST() {
       );
     }
 
-    const project=await featureDb().sample(session.teamId,session.memberId,SAMPLE_NAME);
+    const home = await teamDb().home(session.memberId);
+    if (!home) throw new Error("Invalid membership");
+    const project=await featureDb().sample(home.teamId,home.memberId,SAMPLE_NAME);
     const result = await loadSampleIntoProject(project.id);
 
     // Switch the session to the freshly loaded sample project.
     await writeSession({
-      teamId: session.teamId,
-      memberId: session.memberId,
+      teamId: home.teamId,
+      memberId: home.memberId,
       projectId: project.id,
     });
 

@@ -20,7 +20,7 @@ export function sameValue(value:unknown, actual:unknown) {
   return value === actual;
 }
 
-const extraTables = "plans assumptions interviews activities comments activity_tags chat_conversations chat_messages agents agent_runs google_accounts auth_sessions login_challenges github_accounts github_projects github_attempts decision_extraction_sources jira_issue_deletions decision_ticket_links jira_ticket_links assumption_dependencies assumption_resolutions source_review_acknowledgments test_outcomes scrum_evidence scrum_proposals ai_usage".split(" ");
+const extraTables = "plans assumptions interviews activities comments activity_tags chat_conversations chat_messages agents agent_runs google_accounts auth_sessions login_challenges github_accounts github_projects github_attempts decision_extraction_sources jira_issue_deletions decision_ticket_links jira_ticket_links assumption_dependencies assumption_resolutions source_review_acknowledgments test_outcomes scrum_evidence scrum_proposals ai_usage profiles guest_members project_access project_codes project_requests project_invites".split(" ");
 
 export async function fullMapping(source: Database.Database, pg: Target) {
   const tables = [...Object.keys(columns), ...extraTables];
@@ -73,7 +73,8 @@ async function copySnapshot(path:string, pg:Target, namespace:"tacit_core"|"taci
   const full=namespace==="tacit_full";
   let schema = readFileSync(new URL("./postgres-core.sql",import.meta.url),"utf8");
   if(full) schema = schema.replaceAll("tacit_core",namespace) + "\n" +
-    readFileSync(new URL("./postgres-full.sql",import.meta.url),"utf8");
+    readFileSync(new URL("./postgres-full.sql",import.meta.url),"utf8") + "\n;" +
+    readFileSync(new URL("./postgres-team.sql",import.meta.url),"utf8").replace(/^--.*$/gm,"");
   const source = new Database(path,{readonly:true,fileMustExist:true});
   const counts:Record<string,number> = {unassigned_documents:0};
   try {

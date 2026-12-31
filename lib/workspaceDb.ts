@@ -1,6 +1,7 @@
 import {databaseMode,usingPostgres,primaryRanking} from "./databaseMode";
 import {pinned,primaryPool} from "./postgresPrimary";
 import {sqliteFeatures,postgresFeatures} from "./featureStore";
+import {sqliteTeams,postgresTeams} from "./teamStore";
 import {RetrievalPool} from "./retrievalPool";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
@@ -161,6 +162,15 @@ export function featureDb(){
     return postgresFeatures(pool,pinned(pool));
   }
   return sqliteFeatures(getDb());
+}
+
+// Grants access, so it only ever uses the live database.
+export function teamDb(){
+  if(usingPostgres()){
+    const pool=primaryPool();
+    return postgresTeams(pool,pinned(pool));
+  }
+  return sqliteTeams(getDb());
 }
 
 let pool:RetrievalPool|undefined;

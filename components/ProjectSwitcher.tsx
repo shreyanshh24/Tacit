@@ -11,7 +11,7 @@ interface ProjectLite {
 }
 
 export default function ProjectSwitcher() {
-  const { project, setSession } = useSession();
+  const { project, setSession, demo } = useSession();
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [busy, setBusy] = useState(false);
@@ -158,6 +158,9 @@ export default function ProjectSwitcher() {
                 New project
               </button>
               )}
+              {!demo && <button onClick={() => { setOpen(false); void setSession({ projectId: null }); }} disabled={busy} className="menu-item">
+                Join a project
+              </button>}
               <button
                 onClick={loadSample}
                 disabled={busy}

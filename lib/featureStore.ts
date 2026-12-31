@@ -8,6 +8,7 @@ import {one,rows,timestamp,syncOperations,asyncOperations,type Execute} from "./
 import {removeRecord} from "./deletionSafety";
 import {documentSync} from "./documentSyncStore";
 import {reviews} from "./needsReview";
+import {JOB,OPENS} from "./projectAccess";
 
 export const sqliteFeatures=(db:Database)=>features(syncOperations(db),false);
 export const postgresFeatures=(pg:PgExecutor,tx?:Transaction)=>features(asyncOperations(pg,tx),true);
@@ -15,12 +16,17 @@ export const postgresFeatures=(pg:PgExecutor,tx?:Transaction)=>features(asyncOpe
 type Actor={teamId:number|null;memberId:number|null;projectId:number|null};
 function features<A extends boolean>(run:Execute<A>,pg:boolean){
   const lock=pg?" FOR UPDATE":"";
-  const tags=`SELECT t.activity_id,t.member_id,m.name AS member_name,m.role AS member_role
+  const tags=`SELECT t.activity_id,t.member_id,m.name AS member_name,coalesce(${JOB},m.role) AS member_role
     FROM @.activity_tags t JOIN @.activities a ON a.id=t.activity_id
     JOIN @.members m ON m.id=t.member_id AND m.team_id=a.team_id WHERE a.team_id=?`;
   const comments=`SELECT c.*,m.name AS member_name FROM @.comments c
     JOIN @.activities a ON a.id=c.activity_id LEFT JOIN @.members m ON m.id=c.member_id AND m.team_id=a.team_id
     WHERE a.team_id=? AND a.id=?`;
+  // A project shares its activity. Questions, pre-mortems and plan checks start
+  // in someone's own chat, so only they see those.
+  const visible=`a.team_id=? AND (a.project_id=? OR (a.project_id IS NULL AND NOT EXISTS(SELECT 1 FROM @.guest_members g WHERE g.member_id=?)))
+    AND (a.type NOT IN ('memory','assumptions','foresight') OR a.member_id=?)`;
+  const viewer=(s:Actor)=>[s.teamId,s.projectId,s.memberId,s.memberId];
   return {
     ...documentSync(run,pg),...reviews(run,pg),
     teams:()=>run(rows<TeamRow>(sql("SELECT * FROM @.teams ORDER BY lower(name),id"))),
@@ -52,16 +58,16 @@ function features<A extends boolean>(run:Execute<A>,pg:boolean){
         VALUES(?,?,?,?,?,?,?) RETURNING id`,s.teamId,s.projectId,s.memberId,o.type,o.title??null,o.detail??null,o.ref??null));
       return row!.id;
     })(),true),
-    access:(team:number,id:number)=>run((function*(){
-      return !!(yield* one(sql("SELECT 1 FROM @.activities WHERE team_id=? AND id=?",team,id)));
+    access:(s:Actor,id:number)=>run((function*(){
+      return !!(yield* one(sql(`SELECT 1 FROM @.activities a WHERE ${visible} AND a.id=?`,...viewer(s),id)));
     })()),
-    feed:(team:number)=>run((function*(){
+    feed:(s:Actor)=>run((function*(){
       const feed=yield* rows<Row>(sql(`SELECT a.*,m.name AS member_name,
         (SELECT count(*) FROM @.comments c WHERE c.activity_id=a.id) AS comment_count
         FROM @.activities a LEFT JOIN @.members m ON m.id=a.member_id AND m.team_id=a.team_id
-        WHERE a.team_id=? AND a.type<>'memory' ORDER BY a.id DESC LIMIT 200`,team)); // Questions stay with the person who asked.
+        WHERE ${visible} AND a.type<>'memory' ORDER BY a.id DESC LIMIT 200`,...viewer(s)));
       if(!feed.length) return [];
-      const tagged=yield* rows<Row>(sql(tags+` AND a.id IN (${feed.map(()=>"?").join(",")}) ORDER BY t.id`,team,...feed.map(a=>a.id)));
+      const tagged=yield* rows<Row>(sql(tags+` AND a.id IN (${feed.map(()=>"?").join(",")}) ORDER BY t.id`,s.teamId,...feed.map(a=>a.id)));
       return feed.map(a=>({...a,comment_count:Number(a.comment_count),tags:tagged.filter(t=>t.activity_id===a.id)
         .map(t=>({member_id:t.member_id,member_name:t.member_name,member_role:t.member_role}))}));
     })()),
@@ -74,7 +80,8 @@ function features<A extends boolean>(run:Execute<A>,pg:boolean){
     })(),true),
     tags:(team:number,id:number,action:"add"|"delete"|"read",member?:number)=>run((function*(){
       if(action==="add"){
-        if(!(yield* one(sql("SELECT 1 FROM @.members WHERE id=? AND team_id=?",member,team)))) return null;
+        if(!(yield* one(sql(`SELECT 1 FROM @.activities a JOIN @.projects p ON p.id=a.project_id JOIN @.members m ON ${OPENS}
+          WHERE m.id=? AND a.id=? AND a.team_id=?`,member,id,team)))) return null;
         yield sql(`INSERT INTO @.activity_tags(activity_id,member_id)
           SELECT id,? FROM @.activities WHERE id=? AND team_id=? ON CONFLICT(activity_id,member_id) DO NOTHING`,member,id,team);
       }else if(action==="delete"){

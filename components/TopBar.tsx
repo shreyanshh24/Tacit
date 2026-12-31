@@ -3,6 +3,7 @@
 import Chevron from "@/components/Chevron";
 import { useState } from "react";
 import { useSession } from "./SessionProvider";
+import RequestsBadge from "./RequestsBadge";
 import ProjectSwitcher from "./ProjectSwitcher";
 import ThemePicker from "./ThemePicker";
 
@@ -36,6 +37,7 @@ export default function TopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        {isOwner && !demo && <RequestsBadge />}
         <ThemePicker />
         <div className="relative">
           <button
@@ -58,7 +60,7 @@ export default function TopBar() {
                 <div className="menu-head">
                   <p className="text-sm font-medium text-foreground">{member?.name}</p>
                   <p className="text-xs text-muted">{demo ? team?.name : member?.email}</p>
-                  {member?.role && <p className="text-xs text-muted">{member.role}</p>}
+                  {(member?.job ?? member?.role) && <p className="text-xs text-muted">{member?.job ?? member?.role}</p>}
                 </div>
                 {demo && <button
                   onClick={() => {

@@ -9,6 +9,6 @@ export async function GET() {
   const session = await getSession();
 
   if (!session.memberId || !session.teamId) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const rows=await featureDb().feed(session.teamId);
+  const rows=await featureDb().feed(session);
   return NextResponse.json({ activities: rows });
 }

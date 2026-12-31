@@ -29,6 +29,7 @@
     "test:pgvector:sync": "node --import tsx e2e/vectorSync.mjs",
     "test:queue": "node --import tsx e2e/agentQueue.mjs",
     "pg:queue": "node --import tsx scripts/install-queue.ts",
+    "pg:team": "node --import tsx scripts/install-team.ts",
     "bench:pgvector:chat": "node --import tsx e2e/run.mjs --vector-chat",
     "bench:retrieval": "tsx scripts/bench-retrieval.ts",
     "eval:retrieval": "tsx scripts/bench-concurrency.ts --quality-only",

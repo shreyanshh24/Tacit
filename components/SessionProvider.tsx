@@ -18,6 +18,7 @@ export interface Member {
   name: string;
   email: string | null;
   role: string | null;
+  job?: string | null;
 }
 export interface Project {
   id: number;

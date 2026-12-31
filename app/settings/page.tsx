@@ -1,59 +1,18 @@
 "use client";
 
 import StoneSlot from "@/components/StoneSlot";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import ProfileForm from "@/components/ProfileForm";
+import ProjectPeople from "@/components/ProjectPeople";
+import { teamChanged } from "@/lib/projectTeam";
 import ProjectRepository from "@/components/ProjectRepository";
-import { useSession, Member } from "@/components/SessionProvider";
+import { useSession } from "@/components/SessionProvider";
 
 export default function SettingsPage() {
   const { team, member, project, isOwner, demo, refresh } = useSession();
-  const [members, setMembers] = useState<Member[]>([]);
-  const [membersFailed, setMembersFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const isAdmin = member?.role === "Admin";
-
-  const loadMembers = useCallback(async (signal?: AbortSignal) => {
-    if (!team) return;
-    const res = await fetch(`/api/teams/${team.id}/members`, {signal});
-    const data = await res.json();
-    if (!res.ok || !Array.isArray(data.members)) throw new Error("Could not load members");
-    return data.members;
-  }, [team]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadMembers(controller.signal).then(rows => {
-      if (!controller.signal.aborted) {
-        setMembers(rows ?? []);
-        setMembersFailed(false);
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setMembers([]);
-        setMembersFailed(true);
-      }
-    });
-    return () => controller.abort();
-  }, [loadMembers]);
-
-  async function deleteMember(m: Member) {
-    if (!team) return;
-    const self = m.id === member?.id;
-    if (!confirm(`Remove ${m.name}${self ? " (you)" : ""} from ${team.name}?`)) return;
-    setBusy(`m${m.id}`);
-    try {
-      const res = await fetch(`/api/teams/${team.id}/members/${m.id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || "Failed to remove member");
-      if (self) {
-        await refresh(); // dropped back to member picker
-      } else {
-        setMembers(await loadMembers().catch(() => { setMembersFailed(true); return []; }) ?? []);
-      }
-    } finally {
-      setBusy(null);
-    }
-  }
 
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   async function syncSources() {
@@ -111,53 +70,22 @@ export default function SettingsPage() {
       <header className="mb-9">
         <h1 className="archive-heading">Team &amp; members</h1>
         <p className="page-lede">
-          {team?.name} · you are{" "}
+          {demo ? team?.name : project?.name} · you are{" "}
           <span className="text-foreground">{member?.name}</span>{" "}
           <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-ink">
-            {member?.role ?? "Member"}
-          </span>
+            {member?.job ?? member?.role ?? "Member"}
+          </span>{" "}
+          {!demo && !editing && <button className="text-sm underline" onClick={() => setEditing(true)}>Edit</button>}
         </p>
       </header>
 
-      {/* Members */}
-      <section className="mb-10">
-        <p className="section-heading">
-          {membersFailed ? <span role="alert">Could not load members. Reload to try again.</span> : `Members (${members.length})`}
-        </p>
-        <div className="ledger">
-          {members.map((m) => {
-            const self = m.id === member?.id;
-            const canDelete = demo && (isAdmin || self);
-            return (
-              <div
-                key={m.id}
-                className="ledger-row flex items-center justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="person">
-                    {m.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
-                  </span>
-                  <div>
-                    <p className="text-sm font-medium text-foreground">
-                      {m.name} {self && <span className="text-xs text-muted">(you)</span>}
-                    </p>
-                    <p className="text-xs text-muted">{m.role ?? "Member"}</p>
-                  </div>
-                </div>
-                {canDelete && (
-                  <button
-                    onClick={() => deleteMember(m)}
-                    disabled={busy === `m${m.id}`}
-                    className="rounded-full border border-danger/35 px-3 py-1.5 text-xs text-danger hover:bg-danger/12 disabled:opacity-50"
-                  >
-                    {self ? "Leave" : "Remove"}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {editing && (
+        <section className="mb-10 border-y border-line py-6" aria-label="Your profile">
+          <ProfileForm name={member?.name ?? ""} job={member?.job} action="Save" onCancel={() => setEditing(false)}
+            onSaved={async () => { await refresh(); setEditing(false); teamChanged(); }} />
+        </section>
+      )}
+      <ProjectPeople key={`${project?.id}-${member?.name}-${member?.job}`} />
 
       {project && <ProjectRepository key={project.id} projectId={project.id} demo={demo} owner={isOwner} />}
 
@@ -181,7 +109,7 @@ export default function SettingsPage() {
       </section>
 
       {/* Danger zone */}
-      <section className="border-t border-danger/50 pt-5">
+      {(demo || isOwner || isAdmin) && <section className="border-t border-danger/50 pt-5">
         <p className="section-heading text-danger">Danger zone</p>
         <p className="mb-4 text-sm text-muted">These actions are permanent.</p>
 
@@ -203,7 +131,7 @@ export default function SettingsPage() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between border-t border-line pt-3">
+          {demo && <div className="flex items-center justify-between border-t border-line pt-3">
             <div>
               <p className="text-sm text-foreground">Delete team</p>
               <p className="text-xs text-muted">
@@ -218,9 +146,9 @@ export default function SettingsPage() {
             >
               {busy === "team" ? "Deleting…" : "Delete team"}
             </button>
-          </div>
+          </div>}
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

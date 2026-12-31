@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
+import {operationsDb,operationReads,databaseError,featureDb} from "@/lib/workspaceDb";
 import { unscheduleAgent } from "@/lib/agents/scheduler";
+import { getSession } from "@/lib/session";
 import { getProjectAgent } from "@/lib/agents/projectAccess";
 import { agentProviderLabel } from "@/lib/agents/provider";
 
@@ -49,6 +50,8 @@ export async function DELETE(
   const { id } = await params;
   const agent = await getProjectAgent(id);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if(!await featureDb().owns(await getSession()))
+    return NextResponse.json({error:"Only the project owner can delete an agent."},{status:403});
   if(!await operationsDb().remove(agent.project_id!,agent.id))
     return NextResponse.json({error:"Cannot delete an agent with a running job or saved review evidence."},{status:409});
   unscheduleAgent(agent.id);

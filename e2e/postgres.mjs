@@ -42,6 +42,7 @@ export async function startPostgres(token,initialize,{vector=false}={}){
       await admin.query(readFileSync("scripts/postgres-full.sql","utf8"));
       await admin.query(readFileSync("scripts/postgres-queue.sql","utf8"));
       await admin.query(readFileSync("scripts/postgres-queue-controls.sql","utf8"));
+      await admin.query(readFileSync("scripts/postgres-team.sql","utf8"));
       if(vector){
         await admin.query("SET LOCAL search_path TO tacit_full,public,pg_catalog");
         await admin.query(readFileSync("scripts/postgres-vector.sql","utf8"));

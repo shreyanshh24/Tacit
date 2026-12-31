@@ -53,11 +53,9 @@ export async function writeSession(session: Session): Promise<void> {
     store.set(SESSION_COOKIE,JSON.stringify(session),{...cookieOptions,maxAge:30*86400});
     return;
   }
-  const current = await getSession();
-  if (!current.memberId || current.memberId !== session.memberId || current.teamId !== session.teamId ||
-      (await resolveSession(session)).projectId !== session.projectId) throw new Error("Invalid session selection.");
+  // The account decides which member and workspace go with a project, never the browser.
   const raw = store.get(SESSION_COOKIE)?.value;
-  if (!raw || !(await liveDb().select(hashToken(raw),session,Date.now()))) throw new Error("Session expired.");
+  if (!raw || !(await liveDb().select(hashToken(raw),session.projectId,Date.now()))) throw new Error("Invalid session selection.");
 }
 
 export async function clearSession(): Promise<void> {

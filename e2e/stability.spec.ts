@@ -14,7 +14,7 @@ const routes = [
   ["/agents","Agents","/api/agents",/could not load agents/i],
   ["/agents/1","Quality fixture","/api/agents/1",/could not load agent/i],
   ["/jira","Jira","/api/projects/jira-connect",/could not load Jira/i],
-  ["/settings","Team & members","/api/teams/1/members",/could not load members/i],
+  ["/settings","Team & members","/api/project-team",/could not load members/i],
 ] as const;
 
 async function openQueue(page: Page) {

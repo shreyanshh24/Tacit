@@ -18,7 +18,8 @@
 4. Restart with `npm run dev`. Open [Tacit](http://localhost:3000) using the
    registered hostname. Select Continue with Google. Create a private project.
    Sign out, sign in again and check the same project appears. A second Google
-   account should start with a different empty workspace.
+   account should start with a different empty workspace and can join yours
+   with a project code.
 
 See [Google's setup instructions](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 and [server verification guide](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
@@ -33,8 +34,8 @@ the previous challenge. Tacit never stores the Google credential or password.
 
 The stable Google subject maps to one internal member. The first login creates
 a new personal team. A matching name or email cannot claim a demo account.
-Existing projects remain in SQLite. There is no legacy account transfer or
-invitation flow yet. Verified sessions can select projects in their own team.
+There is no legacy account transfer. Verified sessions can select their own
+projects and the ones they joined. See [Team access](./team-access.md).
 Deleting a personal team removes its account mapping and sessions via cascade.
 
 The browser gets an opaque HttpOnly, SameSite=Lax cookie (Secure in production).

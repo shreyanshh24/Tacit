@@ -412,6 +412,11 @@ textarea.field { min-height: 6rem; }
 .auth-shell { display: grid; min-height: 100vh; align-items: center; padding: 2rem clamp(1rem, 7vw, 7rem); }
 .auth-panel { position: relative; width: 100%; max-width: 25rem; }
 
+.open-project { display: flex; width: 100%; min-height: 3.75rem; align-items: center; justify-content: space-between; gap: 1rem; color: var(--foreground); font-size: 1.125rem; text-align: left; }
+.open-project:not(:disabled):hover { color: var(--accent); }
+.project-code { padding: .5rem .9rem; border: 1px dashed var(--line-strong); border-radius: .75rem; color: var(--foreground); font-size: 1.1rem; letter-spacing: .04em; user-select: all; }
+.requests-badge { display: inline-flex; min-height: 2.25rem; align-items: center; padding: 0 .9rem; border-radius: 2rem; background: var(--accent); color: var(--accent-ink); font-size: .875rem; font-weight: 600; white-space: nowrap; }
+
 .page-lede { max-width: 46ch; margin-top: 1rem; color: var(--ink); font-size: 1.125rem; line-height: 1.55; }
 .section-heading { font-family: var(--font-marcellus), Georgia, serif; font-size: 1.6rem; line-height: 1.25; }
 .button-main, .button-quiet { display: inline-flex; min-height: 2.75rem; align-items: center; padding: 0 1.4rem; border-radius: 2rem; font-weight: 600; transition: background-color .2s, border-color .2s; }

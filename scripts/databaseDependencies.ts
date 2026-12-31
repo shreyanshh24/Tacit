@@ -18,7 +18,7 @@ export function inventory(){
 export const classified={
   storesAndDrivers:[
     "authChatStore","database","db","decisionStore","featureStore","memoryStore","operationDriver",
-    "operationsStore","sqlDriver","workspaceDb",
+    "operationsStore","sqlDriver","teamStore","workspaceDb",
   ].map(name=>"lib/"+name+".ts"),
   // SQLite graph queries, schema setup, offline audits and synchronous fixture helpers.
   sqliteCompatibility:[

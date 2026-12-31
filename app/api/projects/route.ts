@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { workspaceDb, databaseError } from "@/lib/workspaceDb";
+import { workspaceDb, databaseError, teamDb } from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -9,7 +9,10 @@ export async function GET() {
   const session = await getSession();
   if (!session.teamId) return NextResponse.json({ projects: [] });
   try {
-    return NextResponse.json({ projects: await workspaceDb().projects(session.teamId) });
+    // Your own projects, wherever you are now, then the ones you joined.
+    const home = session.memberId ? await teamDb().home(session.memberId) : undefined;
+    const own = await workspaceDb().projects(home?.teamId ?? session.teamId);
+    return NextResponse.json({ projects: home ? [...own, ...await teamDb().joined(home.memberId)] : own });
   } catch (error) { return databaseError(error); }
 }
 
@@ -26,8 +29,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Project name is required" }, { status: 400 });
   }
   try {
+    // A new project always belongs to the person making it, even while they
+    // have someone else's project open.
+    const home = await teamDb().home(session.memberId);
+    if (!home) throw new Error("Invalid membership");
     const project = await workspaceDb().createProject(
-      {teamId:session.teamId, memberId:session.memberId}, name.trim()
+      {teamId:home.teamId, memberId:home.memberId}, name.trim()
     );
     return NextResponse.json({ project });
   } catch (error) { return databaseError(error); }

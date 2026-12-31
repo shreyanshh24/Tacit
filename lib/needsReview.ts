@@ -1,6 +1,7 @@
 import {memberLock} from "./decisionVersions";
 import {answerReferences,candidateReason,decisionReferences,parseJson,referenceFlag,type SavedReference,type HistoryFlag} from "./sourceAudit";
 import {sql} from "./sqlDriver";
+import {OWN_CHAT} from "./projectAccess";
 import {one,rows,type Execute} from "./operationDriver";
 import {saveSourceReview,sourceReviewVersion,state as readState,undo,type ReviewRecord} from "./sourceReviewAcknowledgments";
 import {chatSources} from "./chatSources";
@@ -76,8 +77,8 @@ export function reviews<A extends boolean>(run:Execute<A>,pg:boolean){
       if(!(yield memberLock(project,member,pg)).length) return {status:403,error:"Invalid project membership."} as const;
       const row=type==="decision"
         ?yield* one<ReviewCandidate>(sql("SELECT source_ids AS sources,source_document_id FROM @.decisions WHERE id=? AND project_id=?",id,project))
-        :yield* one<ReviewCandidate>(sql(`SELECT m.meta,m.sources,m.status FROM @.chat_messages m JOIN @.chat_conversations c ON c.id=m.conversation_id
-          WHERE m.id=? AND m.role='assistant' AND c.project_id=?`,id,project));
+        :yield* one<ReviewCandidate>(sql(`SELECT x.meta,x.sources,x.status FROM @.chat_messages x JOIN @.chat_conversations c ON c.id=x.conversation_id
+          JOIN @.members m ON m.id=? WHERE x.id=? AND x.role='assistant' AND c.project_id=? AND ${OWN_CHAT}`,member,id,project));
       if(!row) return {status:404,error:"Saved record not found."} as const;
       if(row.status==="streaming") return {status:409,error:"Wait for the answer to finish."} as const;
       const flags=yield* inspect(project,type==="decision"?decisionReferences(parseJson(row.sources),row.source_document_id):answerReferences(row.meta,row.sources),pg);
@@ -92,10 +93,10 @@ function* list(project:number,member:number|undefined,pg:boolean){
     const candidates=yield* rows<ReviewCandidate>(sql(`
       SELECT id,'decision' AS type,title,NULL AS conversation_id,NULL AS meta,source_ids AS sources,
         source_document_id,ts AS saved_at FROM @.decisions WHERE project_id=? AND source_ids IS NOT NULL
-      UNION ALL SELECT m.id,'answer',c.title,c.id,m.meta,m.sources,NULL,m.created_at
-        FROM @.chat_messages m JOIN @.chat_conversations c ON c.id=m.conversation_id
-        WHERE c.project_id=? AND m.role='assistant' AND m.status IS DISTINCT FROM 'streaming'
-        AND (m.meta IS NOT NULL OR m.sources IS NOT NULL)`,project,project));
+      UNION ALL SELECT x.id,'answer',c.title,c.id,x.meta,x.sources,NULL,x.created_at
+        FROM @.chat_messages x JOIN @.chat_conversations c ON c.id=x.conversation_id JOIN @.members m ON m.id=?
+        WHERE c.project_id=? AND x.role='assistant' AND x.status IS DISTINCT FROM 'streaming'
+        AND (x.meta IS NOT NULL OR x.sources IS NOT NULL) AND ${OWN_CHAT}`,project,member??null,project));
     const time=(s:string|null)=>s?Date.parse(s)||0:0;
     candidates.sort((a,b)=>time(b.saved_at)-time(a.saved_at)||a.type.localeCompare(b.type)||b.id-a.id);
     const items: NeedsReviewItem[] = [];

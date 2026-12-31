@@ -30,14 +30,14 @@ test("collaboration, review, sync and safe deletion work on both databases",asyn
       assert.equal((await store.sample(team.id,me!.id,"Sample")).id,project.id);
       const session={teamId:team.id,memberId:me!.id,projectId:project.id};
       await store.log(session,{type:"memory",title:"a private question"});
-      assert.deepEqual(await store.feed(team.id),[]);
+      assert.deepEqual(await store.feed(session),[]);
       const id=await store.log(session,{type:"capture"});
-      assert.equal(await store.access(other.id,id),false);
+      assert.equal(await store.access({...session,teamId:other.id},id),false);
       assert.equal(await store.tags(team.id,id,"add",outsider!.id),null);
       await store.tags(team.id,id,"add",me!.id);
       assert.equal((await store.tags(team.id,id,"add",me!.id))?.length,1);
       await store.comment(team.id,id,me!.id,"hello");
-      assert.equal((await store.feed(team.id))[0].comment_count,1);
+      assert.equal((await store.feed(session))[0].comment_count,1);
       const doc={source:"docs" as const,source_id:"docs/test.md",content:"one",title:"A",ts:"2026-01-01",embedding:Buffer.alloc(4)};
       await store.publish(project.id,[],[doc],()=>"present");
       const first=await store.snapshot(project.id);
@@ -54,7 +54,7 @@ test("collaboration, review, sync and safe deletion work on both databases",asyn
       assert.deepEqual(await store.list(project.id,me!.id),{items:[],reviewedItems:[]});
       assert.equal((await store.remove("project",project.id,other.id,outsider!.id))?.status,404);
       assert.equal(await store.remove("project",project.id,team.id,me!.id),undefined);
-      assert.deepEqual(await store.feed(team.id),[]);
+      assert.deepEqual(await store.feed(session),[]);
       const {id:p}=await store.sample(team.id,me!.id,"History");
       await store.publish(p,[],[doc],()=>"present");
       const [original]=await store.snapshot(p);

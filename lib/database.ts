@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { isDeepStrictEqual } from "node:util";
 import type { ChatConversationRow, ProjectRow } from "./db";
 import { PROJECT_SUMMARY_COLUMNS } from "./projectSummary";
+import { OPENS, OWN_CHAT } from "./projectAccess";
 
 type Summary = Pick<ProjectRow,"id"|"team_id"|"name"|"owner_member_id"|"jira_project_key"|"created_at">;
 type Member = {teamId:number; memberId:number};
@@ -38,6 +39,7 @@ function project(row:Row):Summary {
 // Guarded INSERT ... SELECT makes authorization and creation one operation.
 function repositories(prefix:""|"tacit_full.", bind:(index:number)=>string,
   query:(sql:string,values:unknown[])=>Promise<Row[]>):WorkspaceStore {
+  const opens=OPENS.replaceAll("@.",prefix),ownChat=OWN_CHAT.replaceAll("@.",prefix);
   return {
     async projects(teamId) {
       const rows=await query(`SELECT ${PROJECT_SUMMARY_COLUMNS} FROM ${prefix}projects
@@ -55,8 +57,8 @@ function repositories(prefix:""|"tacit_full.", bind:(index:number)=>string,
     async conversations({teamId,memberId,projectId}) {
       const rows=await query(`SELECT c.id,c.project_id,c.member_id,c.title,c.created_at
         FROM ${prefix}chat_conversations c JOIN ${prefix}projects p ON p.id=c.project_id
-        JOIN ${prefix}members m ON m.team_id=p.team_id
-        WHERE p.team_id=${bind(1)} AND m.id=${bind(2)} AND p.id=${bind(3)}
+        JOIN ${prefix}members m ON ${opens}
+        WHERE p.team_id=${bind(1)} AND m.id=${bind(2)} AND p.id=${bind(3)} AND ${ownChat}
         ORDER BY c.id DESC LIMIT 50`,[id(teamId),id(memberId),id(projectId)]);
       return rows.map(r=>({
         id:id(r.id), project_id:id(r.project_id), member_id:r.member_id==null ? null : id(r.member_id),
@@ -65,7 +67,7 @@ function repositories(prefix:""|"tacit_full.", bind:(index:number)=>string,
     },
     async createConversation({teamId,memberId,projectId}) {
       const [row]=await query(`INSERT INTO ${prefix}chat_conversations(project_id,member_id,title)
-        SELECT p.id,m.id,'New chat' FROM ${prefix}projects p JOIN ${prefix}members m ON p.team_id=m.team_id
+        SELECT p.id,m.id,'New chat' FROM ${prefix}projects p JOIN ${prefix}members m ON ${opens}
         WHERE p.team_id=${bind(1)} AND m.id=${bind(2)} AND p.id=${bind(3)} RETURNING id`,
         [id(teamId),id(memberId),id(projectId)]);
       if (!row) throw Error("Invalid project membership");

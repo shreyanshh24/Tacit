@@ -132,6 +132,32 @@ function applyMigrations(db: Database.Database) {
       expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS session_expiry ON auth_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS profiles (
+      member_id INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE, job TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS guest_members (
+      member_id INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES google_accounts(member_id) ON DELETE CASCADE,
+      team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, UNIQUE(team_id, account_id)
+    );
+    CREATE TABLE IF NOT EXISTS project_access (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES guest_members(member_id) ON DELETE CASCADE,
+      joined_at TEXT NOT NULL, PRIMARY KEY(project_id, member_id)
+    );
+    CREATE TABLE IF NOT EXISTS project_codes (
+      project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS project_requests (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES google_accounts(member_id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'declined')),
+      created_at TEXT NOT NULL, PRIMARY KEY(project_id, account_id)
+    );
+    CREATE TABLE IF NOT EXISTS project_invites (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      email TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(project_id, email)
+    );
     CREATE TABLE IF NOT EXISTS login_challenges (
       browser_hash TEXT PRIMARY KEY NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL
     );
@@ -497,6 +523,7 @@ export interface MemberRow {
   name: string;
   email: string | null;
   role: string | null;
+  job?: string | null;
   created_at: string;
 }
 

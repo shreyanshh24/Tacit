@@ -5,6 +5,8 @@ import Sidebar, { TacitMark } from "./Sidebar";
 import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
+import OpenProject from "./OpenProject";
+import ProfileForm from "./ProfileForm";
 import ThemePicker from "./ThemePicker";
 import { useSession, Team, Member, Project } from "./SessionProvider";
 
@@ -48,20 +50,35 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (!demo && !member.job) {
+    return (
+      <AuthShell title="Welcome to Tacit" subtitle="Tell your team who you are. You can change this later.">
+        <ProfileForm name={member.name} action="Continue" onSaved={refresh} />
+        <button className="mt-6 text-xs text-muted underline" onClick={logout}>Sign out</button>
+      </AuthShell>
+    );
+  }
+
+  if (!project && !demo) {
+    return (
+      <AuthShell title="Open a project" subtitle="A project holds what one team has decided. Join your team's, or start one and invite them.">
+        <OpenProject key={member.id} />
+        <div className="mt-8 flex items-center justify-between gap-3 text-sm text-muted">
+          <span className="truncate">{member.email}</span>
+          <button className="shrink-0 underline" onClick={logout}>Sign out</button>
+        </div>
+      </AuthShell>
+    );
+  }
+
   if (!project) {
     return (
       <AuthShell
-        step={demo ? 3 : undefined}
+        step={3}
         title="Open a project"
         subtitle="Projects hold your memory. Create one (you'll own it and connect Jira) or open an existing one."
-        onBack={demo ? () => setSession({ memberId: null }) : undefined}
+        onBack={() => setSession({ memberId: null })}
       >
-        {!demo && (
-          <div className="mb-5 flex items-center justify-between gap-3 text-sm text-muted">
-            <span className="truncate">{member.email}</span>
-            <button className="shrink-0 text-accent" onClick={logout}>Sign out</button>
-          </div>
-        )}
         <ProjectStep onPick={(p) => setSession({ projectId: p.id })} onCreated={refresh} />
       </AuthShell>
     );

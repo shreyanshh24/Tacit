@@ -33,6 +33,11 @@ if(active || (!serve && !worker)){
       await client.connect();
       await client.query("SELECT 1 FROM tacit_full.projects LIMIT 1");
       if(vector) await client.query("SELECT embedding <=> embedding FROM tacit_full.document_vectors LIMIT 1");
+      const {rows:[team]}=await client.query("SELECT to_regclass('tacit_full.project_access') AS ready");
+      if(!team.ready){
+        if(action!=="up") throw Error("Your database needs one update for team access. Run: npm run pg:team");
+        console.log("Your database needs one update for team access. Run: npm run pg:team");
+      }
       console.log("Local PostgreSQL primary ready");
     }finally{await client.end();}
   }

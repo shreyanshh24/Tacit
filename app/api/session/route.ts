@@ -24,6 +24,13 @@ export async function POST(req: Request) {
       (body.teamId !== undefined && body.teamId !== current.teamId))) {
     return NextResponse.json({ error: "Cannot switch account." }, { status: 403 });
   }
+  if (!demo) {
+    const projectId = body.projectId === undefined ? current.projectId : body.projectId;
+    if (projectId !== null && !Number.isSafeInteger(projectId)) return NextResponse.json({ error: "Invalid project." }, { status: 400 });
+    try { await writeSession({ ...current, projectId }); }
+    catch { return NextResponse.json({ error: "You do not have access to that project." }, { status: 403 }); }
+    return NextResponse.json(await hydrate(await getSession()));
+  }
   const teamId = body.teamId === undefined ? current.teamId : body.teamId;
   const memberId = body.memberId === undefined
     ? (teamId === current.teamId ? current.memberId : null)
