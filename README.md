@@ -14,7 +14,7 @@ To put it online for free, follow [Deploy on Vercel](docs/deploy-vercel.md).
 
 ## Prerequisites
 
-- **Node.js 20+**
+- **Node.js 22**
 - Sign in to Claude Code or Antigravity CLI for Daily Scrum, Ticket Tester and PR Security.
   Chat has its own [AI gateway configuration](docs/ai-gateway.md).
 - Install **Git** and **GitHub CLI** (`gh`) for GitHub-backed workflows.

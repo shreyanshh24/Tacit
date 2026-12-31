@@ -97,6 +97,7 @@ A GitHub App can have more than one callback address, so your PC keeps working.
 
 | What you see | What to do |
 | --- | --- |
+| Build fails on `better-sqlite3` | Vercel is not using Node 22. Set **Settings → Build and Deployment → Node.js Version** to `22.x`, then redeploy |
 | Build says `Hosted mode needs DATABASE_URL` | Finish step 2, then redeploy |
 | Build says `Set TACIT_DB_MODE=hosted first` | Add that variable, then redeploy |
 | Build says the database is missing tables | The setup was cut short. Use a new, empty Neon database |
