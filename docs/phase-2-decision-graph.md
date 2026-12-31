@@ -17,7 +17,7 @@ can be absent. Refresh replaces links touching imported or confirmed-deleted
 tickets. A Jira site or project-key change clears the project's stored pairs.
 Re-import to see upstream changes. Queries use local SQLite only.
 
-The preview, Daily Scrum, Ticket Tester and PR Security share the same lookup.
+The preview, Daily Scrum, Ticket Tester and PR Quality share the same lookup.
 Direct matches win. If space remains, consider up to five distinct linked keys
 in lexical order and add at most two unique eligible decisions, keeping eight
 total. Follow decision versions as usual. Never traverse another Jira link.
@@ -40,7 +40,7 @@ Enter the reason and confirm the numbered replacement. Follow **Replaces**
 and **Superseded by** to move through the chain. A correction is another
 version. The original record, citations and source reviews stay intact.
 
-Daily Scrum, Ticket Tester and PR Security follow explicit replacements
+Daily Scrum, Ticket Tester and PR Quality follow explicit replacements
 from exact Jira matches in their project. A newer date or a shared ticket
 alone never retires a decision. For example, after A → B → C a search for
 A's ticket returns C once, even if B also references that ticket. Other
@@ -151,7 +151,7 @@ illustration. The real PR used a threshold of 50 and all four tests passed.
 
 ## Starting baseline
 
-Daily Scrum, Ticket Tester and PR Security use exact Jira keys. The current
+Daily Scrum, Ticket Tester and PR Quality use exact Jira keys. The current
 lookup returns at most eight eligible decisions, with decision text capped at
 500 characters each. The indexed path expands JSON only for candidate decisions.
 Approved outcome retrieval returns up to

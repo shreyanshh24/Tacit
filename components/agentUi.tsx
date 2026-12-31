@@ -49,6 +49,7 @@ export interface RunResult {
   decisionsProposed?: number;
   testOutcomeProposed?: boolean;
   decisionsChecked?: number;
+  heldSuggestions?: string[];
   conflicts?: { decisionId?: number; title?: string; explanation?: string }[];
 }
 
@@ -66,6 +67,7 @@ export function readRunResult(value: unknown) {
     testOutcomeProposed: r.testOutcomeProposed === true,
     tests: r.tests,
     decisionsChecked: read.count(r.decisionsChecked),
+    heldSuggestions: read.strings(r.heldSuggestions),
     conflicts: r.conflicts == null ? undefined : read.rows(r.conflicts).map(c => ({
       decisionId: read.count(c.decisionId), title: read.text(c.title), explanation: read.text(c.explanation),
     })),
@@ -436,6 +438,14 @@ export function ResultView({
               </li>
             ))}
           </ul>
+          {res.heldSuggestions && res.heldSuggestions.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-muted hover:text-ink">Other suggestions, not posted</summary>
+              <ul className="mt-1 list-inside list-disc space-y-1">
+                {res.heldSuggestions.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            </details>
+          )}
         </section>
       ) : res.decisionsChecked ? (
         <p className="text-[12px] text-muted">

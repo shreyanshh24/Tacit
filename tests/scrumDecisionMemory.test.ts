@@ -335,19 +335,19 @@ async function reviewPR(prNumber?: number, agentId = 5) {
   }
 }
 
-test("Scrum, Tester and PR Security prompts receive the replacement once and omit old guidance",async()=>{
+test("Scrum and Tester prompts receive the replacement once and omit old guidance",async()=>{
   db.exec(`INSERT INTO decisions(id,project_id,title,decision,source_ids) VALUES
     (91,100,'Retry cap','Retired guidance','["PAY-4"]'),
     (92,100,'New cap','Current guidance','["PAY-4","OPS-7"]');
     INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason)
     VALUES(100,91,92,2,7,'Updated policy')`);
-  for (const prompt of [await runStandup("PAY-4 update"), (await runTester()).prompt, (await reviewPR(13)).prompt]) {
+  for (const prompt of [await runStandup("PAY-4 update"), (await runTester()).prompt]) {
     assert.doesNotMatch(prompt,/Retired guidance/);
     assert.equal(prompt.split("Current guidance").length,2);
   }
 });
 
-test("linked memory is bounded, version-aware and secondary in all three agent prompts",async()=>{
+test("linked memory is bounded, version-aware and secondary in both agent prompts",async()=>{
   db.exec(`INSERT INTO documents(project_id,source,source_id,content) VALUES
     (100,'jira','PAY-4','a'),(100,'jira','PAY-5','b');
     INSERT INTO jira_ticket_links(project_id,ticket,related) VALUES(100,'PAY-4','PAY-5');
@@ -358,7 +358,7 @@ test("linked memory is bounded, version-aware and secondary in all three agent p
     (106,100,'Unsafe related','["PAY-5","docs/legacy.md"]');
     INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason)
     VALUES(100,102,105,2,7,'Changed')`);
-  for (const prompt of [await runStandup("PAY-4 today"), (await runTester()).prompt, (await reviewPR(13)).prompt]) {
+  for (const prompt of [await runStandup("PAY-4 today"), (await runTester()).prompt]) {
     assert.match(prompt,/Current policy/);
     assert.match(prompt,/Second related/);
     assert.match(prompt,/"relatedVia":\{"from":"PAY-4","to":"PAY-5"\}/);
@@ -399,53 +399,14 @@ test("connected retrieval bounds fan-out, preserves the total cap and excludes a
   assert.equal(read().filter(m=>m.relatedVia).length,0);
 });
 
-test("PR memory uses only the selected title and head branch in the saved project", async () => {
-  db.exec(`
-    INSERT INTO decisions (id,project_id,title,decision,source_ids) VALUES
-      (91,100,'Retry cap','Two retries.','["PAY-4"]'),
-      (92,100,'Operations','Queue policy.','["OPS-7"]'),
-      (93,100,'Shared rule','One record.','["PAY-4","OPS-7"]'),
-      (94,100,'Longer ticket','Another PR.','["PAY-40"]'),
-      (95,101,'Sibling record','Private.','["PAY-4"]'),
-      (96,100,'Diff only','Ignore.','["DOC-9"]'),
-      (97,100,'Flagged history','Unverified.','["PAY-4","docs/legacy.md"]');
-  `);
-  const { prompt, log } = await reviewPR();
-  assert.match(prompt, /"decisionId":91/);
-  assert.match(prompt, /Queue policy/);
-  assert.equal(prompt.match(/Shared rule/g)?.length, 1);
-  assert.doesNotMatch(prompt, /Longer ticket|Sibling record|Diff only|Flagged history/);
-  assert.match(log, /Loaded 3 saved project decision/);
-  assert.doesNotMatch(log, /Two retries|Queue policy/);
-  const explicit = await reviewPR(12);
-  assert.match(explicit.prompt, /Longer ticket/);
-  assert.doesNotMatch(explicit.prompt, /Retry cap|Operations|Shared rule/);
-  for (const run of [await reviewPR(14)]) {
-    assert.doesNotMatch(run.prompt, /SAVED PROJECT DECISIONS|Retry cap|Sibling record|Diff only/);
+test("PR Security never receives saved decisions, even when the PR names their ticket", async () => {
+  db.exec(`INSERT INTO decisions(id,project_id,title,decision,source_ids) VALUES
+    (91,100,'Retry cap','Two retries.','["PAY-4"]'),(92,100,'Operations','Queue policy.','["OPS-7"]')`);
+  for (const run of [await reviewPR(), await reviewPR(12), await reviewPR(14)]) {
+    assert.match(run.prompt, /PR Security agent/);
+    assert.doesNotMatch(run.prompt + run.log, /SAVED PROJECT|decisionId|Retry cap|Two retries|Queue policy/);
   }
   assert.deepEqual(postedPRs, [13, 12, 14]);
-});
-
-test("PR review sees Scrum decisions after approval and excludes rejected proposals", async () => {
-  const { review } = await propose();
-  assert.doesNotMatch((await reviewPR(13)).prompt, /Retry twice/);
-  assert.equal((await review("approve")).status, 200);
-  modelResult.decisions = [{ ...suggestion, title: "Discard", decision: "Rejected context." }];
-  await runStandup("PAY-4 discussed a different limit.");
-  await rejectPendingProposal();
-  const { prompt } = await reviewPR(13);
-  assert.match(prompt, /Retry twice/);
-  assert.doesNotMatch(prompt, /Rejected context/);
-});
-
-test("PR memory shares one excerpt budget across title and branch", async () => {
-  for (let i = 0; i < 10; i++) {
-    db.prepare("INSERT INTO decisions(project_id,title,decision,source_ids) VALUES(100,?,?,?)")
-      .run("Choice " + i, "x".repeat(510) + " hidden tail", JSON.stringify([i % 2 ? "PAY-4" : "OPS-7"]));
-  }
-  const { prompt } = await reviewPR(13);
-  assert.equal(prompt.match(/"decisionId":/g)?.length, 8);
-  assert.doesNotMatch(prompt, /Choice [01]"|hidden tail/);
 });
 
 function jestEvents(pass = true, command = "npx jest --json --runInBand") {
@@ -503,7 +464,7 @@ test("a completed Jest run enters exact-ticket agent memory only after a project
   assert.equal(saved.reviewed_by, 7);
   assert.ok(saved.reviewed_at);
   assert.equal(saved.verdict, "pass");
-  for (const prompt of [(await runTester()).prompt, await runStandup("PAY-4 today"), (await reviewPR(13)).prompt]) {
+  for (const prompt of [(await runTester()).prompt, await runStandup("PAY-4 today")]) {
     assert.match(prompt, /Payment retry boundary/);
     assert.doesNotMatch(prompt, /private raw stack/);
   }

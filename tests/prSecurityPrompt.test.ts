@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { prSecurityPrompt } from "../lib/agents/prompts";
 
-const base = { prNumber: 7, branch: "feature/x", diff: "const secret = 'abc'", savedDecisions: [] };
+const base = { prNumber: 7, branch: "feature/x", diff: "const secret = 'abc'" };
 
 test("Antigravity (inline-only) security prompt forbids tools and reviews the diff only", () => {
   const p = prSecurityPrompt({ ...base, inlineOnly: true });

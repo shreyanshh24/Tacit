@@ -47,7 +47,7 @@ beforeEach(() => {
   delete process.env.AGENT_PROVIDER;
   delete process.env.TACIT_PR_QUALITY_DECISIONS;
   title = "Handle flaky charges"; ref = "fix/charges"; embedFails = false; sent = []; posts = [];
-  reply = { summary: "Adds retries.", suggestions: [], verification: "Charge once." };
+  reply = { summary: "Adds retries.", suggestions: ["Name the limit."], verification: "Charge once." };
   conflicts = [];
   configure({});
 });
@@ -68,11 +68,13 @@ test("a PR without a ticket is checked against current decisions from its own pr
   assert.deepEqual(given()?.sort(), [50, 53]);
   // The call that writes the public review sees the diff and nothing else.
   assert.deepEqual(sent.map(s => Object.keys(s)), [["diff"], ["diff", "decisions"]]);
-  assert.match(posts[0], /may conflict with a saved project decision/);
+  assert.match(posts[0], /may conflict with a saved project decision[^]*Resolve this first/);
+  assert.doesNotMatch(posts[0], /Name the limit|Charge once/);
   assert.doesNotMatch(posts[0] + row.result.comment, /PRIVATE-WORDING|pay_client|Gateway owns|\b50\b/);
   const html = renderToStaticMarkup(createElement(ResultView, { res: row.result }));
   assert.match(html, /href="\/decisions\?decision=50"[^>]*>Gateway owns retries/);
   assert.match(html, /Retries in pay_client although PRIVATE-WORDING/);
+  assert.match(html, /not posted[^]*Name the limit[^]*Charge once/);
 });
 
 test("a ticket in the title or branch still loads its decision first, without duplicates", async () => {
@@ -85,6 +87,8 @@ test("a ticket in the title or branch still loads its decision first, without du
 test("a clean check is reported in Tacit and leaves the GitHub comment alone", async () => {
   const row = await run();
   assert.doesNotMatch(posts[0], /decision/i);
+  assert.match(posts[0], /Name the limit[^]*Charge once/);
+  assert.equal(row.result.heldSuggestions, undefined);
   assert.match(renderToStaticMarkup(createElement(ResultView, { res: row.result })), /No conflicts found with 2 related decisions/);
 });
 
@@ -96,6 +100,14 @@ test("explanations reach GitHub only when the agent explicitly allows it", async
   configure({ decisionDetails: true });
   await run();
   assert.match(posts[1], /- Retries in pay\\_client\./);
+});
+
+test("model text is escaped for GitHub but stays readable in Tacit", async () => {
+  reply = { summary: "Edits pay_client for @team <img>", suggestions: ["Rename [x](http://e.test)"], verification: "Run `it`" };
+  const row = await run();
+  assert.equal(row.result.summary, "Edits pay_client for @team <img>");
+  assert.match(posts[0], /pay\\_client for ＠team &lt;img&gt;/);
+  assert.doesNotMatch(posts[0], /@team|<img|(?<!\\)\[x|(?<!\\)`it/);
 });
 
 test("missing conflicts, unknown IDs and repeats never publish", async () => {

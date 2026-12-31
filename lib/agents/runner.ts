@@ -654,8 +654,6 @@ async function executeInRepository(
 
       if (!selected?.headRefName) throw new Error("PR not found in the connected repository open PR list.");
       const headBranch = selected.headRefName;
-      // Only the selected PR can supply keys. Never expand scope from the diff or base branch.
-      const keys = extractScrumTickets(`${selected.title}\n${headBranch}`);
       log.phase(`Fetching the diff for PR #${prNumber}`);
       const diff = await getPRDiff(prNumber, repo);
       log.phase(`Cloning PR branch ${headBranch}`);
@@ -668,10 +666,10 @@ async function executeInRepository(
         // any other review-only provider) reviews the inline diff with no tools,
         // so it returns a JSON result instead of planning file reads.
         const provider = process.env.AGENT_PROVIDER ?? "claude";
-        const prompt = await history(keys) + prSecurityPrompt({
+        // This model writes the public comment, so it gets no private project memory.
+        const prompt = prSecurityPrompt({
           prNumber,
           branch: headBranch,
-          savedDecisions: await loadDecisionContext(agent, keys, log),
           diff,
           inlineOnly: provider !== "claude",
         });
