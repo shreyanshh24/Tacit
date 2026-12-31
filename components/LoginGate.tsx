@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Sidebar, { TacitMark } from "./Sidebar";
+import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
 import ThemePicker from "./ThemePicker";
@@ -109,14 +110,15 @@ function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-6">
-      <div className="w-full max-w-md tacit-fade">
+    <div className="auth-shell">
+      <StoneSlot className="stone-auth" />
+      <div className="auth-panel">
         <div className="mb-8 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <TacitMark />
             <div>
               <div className="text-lg font-semibold tracking-tight text-foreground">Tacit</div>
-              <div className="text-[11px] text-muted">A company that never forgets.</div>
+              <div className="text-xs text-muted">A company that never forgets.</div>
             </div>
           </div>
           <ThemePicker />
@@ -131,10 +133,10 @@ function AuthShell({
             />
           ))}
         </div>
-        <p className="mb-5 text-[11px] uppercase tracking-widest text-muted">Step {step} of 3</p>
+        <p className="mb-5 text-xs text-muted">Step {step} of 3</p>
         </>}
 
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+        <h1 className="archive-heading">{title}</h1>
         <p className="mt-1.5 text-sm text-ink">{subtitle}</p>
 
         <div className="mt-6">{children}</div>
@@ -174,7 +176,7 @@ function PickList<T extends { id: number; name: string }>({
           <span>
             <span className="block text-sm font-medium text-foreground">{item.name}</span>
             {subtitleFor && subtitleFor(item) && (
-              <span className="block text-[11px] text-muted">{subtitleFor(item)}</span>
+              <span className="block text-xs text-muted">{subtitleFor(item)}</span>
             )}
           </span>
           <span className="text-muted">›</span>
@@ -210,12 +212,12 @@ function CreateRow({
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && go()}
         placeholder={placeholder}
-        className="flex-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent"
+        className="field flex-1"
       />
       <button
         onClick={go}
         disabled={!name.trim() || busy}
-        className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-opacity enabled:hover:bg-accent-hover disabled:opacity-40"
+        className="button-main"
       >
         {busy ? "…" : "Create"}
       </button>
@@ -303,14 +305,14 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}
           placeholder="Your name"
-          className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted focus:border-accent"
+          className="field"
         />
         <div className="flex gap-2">
           <select
             value={isFirst ? "Admin" : role}
             onChange={(e) => setRole(e.target.value)}
             disabled={isFirst}
-            className="flex-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground focus:border-accent disabled:opacity-60"
+            className="field flex-1 disabled:opacity-60"
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -321,13 +323,13 @@ function MemberStep({ team, onPick }: { team: Team; onPick: (m: Member) => void 
           <button
             onClick={create}
             disabled={!name.trim() || busy}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-opacity enabled:hover:bg-accent-hover disabled:opacity-40"
+            className="button-main"
           >
             {busy ? "…" : "Add"}
           </button>
         </div>
         {isFirst && (
-          <p className="text-[11px] text-muted">
+          <p className="text-xs text-muted">
             The first member becomes the team Admin.
           </p>
         )}
@@ -397,7 +399,7 @@ function ProjectStep({
       >
         {loadingSample ? "Loading sample (embedding + extracting)…" : "✦ Load NimbusPay sample project"}
       </button>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-2 text-xs text-muted">
         The sample is a self-contained demo dataset. New projects start empty and fill from
         your Jira imports and captured docs.
       </p>

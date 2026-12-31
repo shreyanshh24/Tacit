@@ -1,5 +1,6 @@
 "use client";
 
+import Chevron from "@/components/Chevron";
 import { useEffect, useState } from "react";
 import { useSession } from "./SessionProvider";
 
@@ -97,41 +98,40 @@ export default function ProjectSwitcher() {
         title="Switch project"
       >
         <span className="truncate">{project?.name ?? "Select project"}</span>
-        <span className={`text-muted transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+        <Chevron open={open} />
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-8 z-20 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xl">
-            <p className="border-b border-line px-3 py-2 text-[10px] uppercase tracking-widest text-muted">
+          <div className="menu left-0 top-10 w-72">
+            <p className="px-3 pb-1 pt-2 text-xs text-muted">
               Projects
             </p>
             <div className="max-h-64 overflow-y-auto py-1">
               {failed ? <p role="alert" className="p-3 text-xs">Could not load projects. Reopen to retry.</p> : projects.length === 0 && (
-                <p className="px-3 py-2 text-[12px] text-muted">Loading…</p>
+                <p className="px-3 py-2 text-xs text-muted">Loading…</p>
               )}
               {projects.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => switchTo(p.id)}
-                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-hover ${
-                    p.id === project?.id ? "text-accent" : "text-foreground"
-                  }`}
+                  aria-current={p.id === project?.id ? "true" : undefined}
+                  className="menu-item"
                 >
                   <span className="truncate">{p.name}</span>
                   <span className="ml-2 flex shrink-0 items-center gap-1">
                     {p.jira_project_key && (
-                      <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-ink">
                         {p.jira_project_key}
                       </span>
                     )}
-                    {p.id === project?.id && <span className="text-accent">✓</span>}
+                    {p.id === project?.id && <span aria-hidden="true">✓</span>}
                   </span>
                 </button>
               ))}
             </div>
-            <div className="border-t border-line">
+            <div className="mt-1 border-t border-line pt-1">
               {createError && <p role="alert" className="px-3 pt-2 text-xs text-danger">{createError}</p>}
               {draft !== null ? (
                 <form onSubmit={newProject} className="space-y-2 p-3">
@@ -139,12 +139,12 @@ export default function ProjectSwitcher() {
                     Project name
                     <input autoFocus required value={draft} disabled={busy}
                       onChange={e => setDraft(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-line-strong bg-surface px-2 py-2 text-sm text-foreground" />
+                      className="field mt-1" />
                   </label>
                   <div className="flex justify-end gap-3 text-sm">
                     <button type="button" disabled={busy} onClick={() => { setDraft(null); setCreateError(""); }}>Cancel</button>
                     <button type="submit" disabled={busy || !draft.trim()}
-                      className="rounded-md bg-accent px-3 py-1.5 text-accent-ink disabled:opacity-50">
+                      className="button-main">
                       {busy ? "Creating…" : "Create"}
                     </button>
                   </div>
@@ -153,17 +153,17 @@ export default function ProjectSwitcher() {
               <button
                 onClick={() => { setCreateError(""); setDraft(""); }}
                 disabled={busy}
-                className="block w-full px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-50"
+                className="menu-item"
               >
-                + New project
+                New project
               </button>
               )}
               <button
                 onClick={loadSample}
                 disabled={busy}
-                className="block w-full px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-50"
+                className="menu-item"
               >
-                ✦ Load NimbusPay sample
+                Load the NimbusPay sample
               </button>
             </div>
           </div>

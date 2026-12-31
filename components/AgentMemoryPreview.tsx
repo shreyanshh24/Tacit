@@ -41,7 +41,7 @@ export default function AgentMemoryPreview({ agentId }: { agentId: number }) {
         <label className="text-xs text-ink">
           Jira issue key
           <input value={ticket} onChange={(event) => setTicket(event.target.value)} placeholder="TEAM-42"
-            className="mt-1 block rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-foreground" />
+            className="field mt-1" />
         </label>
         <button type="submit" disabled={loading || !ticket.trim()}
           className="rounded-md bg-accent-soft px-3 py-2 text-sm text-accent disabled:opacity-50">

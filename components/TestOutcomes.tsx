@@ -75,12 +75,12 @@ export default function TestOutcomes() {
   const visible = rows.filter(row => row.status === (approved ? "approved" : "pending"));
   return (
     <section id="test-outcomes" aria-label="Tester outcomes" className="mb-8 space-y-3 text-sm text-ink">
-      <h2 className="text-lg font-semibold">Tester · Test outcomes</h2>
+      <h2 className="section-heading">Tester · Test outcomes</h2>
       <p className="text-muted">Approve an accurate report, even if tests failed. Agents will see it as history for this ticket.</p>
       <div className="flex gap-2">
         {[false, true].map(value => (
           <button key={String(value)} aria-pressed={approved === value} onClick={() => setApproved(value)}
-            className="rounded-lg border border-line-strong px-3 py-2 aria-pressed:bg-accent aria-pressed:text-accent-ink">
+            className="rounded-full border border-line-strong px-3 py-2 aria-pressed:bg-accent aria-pressed:text-accent-ink">
             {value ? `Approved (${rows.length - pending})` : `Awaiting approval (${pending})`}
           </button>
         ))}
@@ -89,7 +89,7 @@ export default function TestOutcomes() {
       {error && <p role="alert" className="text-danger">{error}</p>}
       {!visible.length && !error && <p className="text-muted">{approved ? "No approved outcomes yet." : "No reports awaiting approval."}</p>}
       {visible.map(row => (
-        <article key={row.run_id} className="space-y-3 rounded-xl border border-line-strong bg-surface p-5 wrap-anywhere">
+        <article key={row.run_id} className="space-y-3 border-t border-line py-5 wrap-anywhere">
           <h3 className="font-semibold">{row.ticket} · Run #{row.run_id} · <span className={row.verdict === "pass" ? "text-success" : "text-danger"}>{row.verdict}</span></h3>
           <p className="text-xs text-muted">{row.repo} · {row.branch}{row.commit_sha ? ` @ ${row.commit_sha.slice(0, 12)}` : " · commit not recorded"} · as of {row.recorded_at} UTC</p>
           <code className="text-xs">{row.command}</code>
@@ -106,9 +106,9 @@ export default function TestOutcomes() {
           ) : (
             <div className="flex gap-3">
               <button disabled={busy} onClick={() => review(row.run_id, "approve")}
-                className="rounded-lg bg-accent px-4 py-2 font-medium text-accent-ink disabled:opacity-50">Approve report</button>
+                className="button-main">Approve report</button>
               <button disabled={busy} onClick={() => review(row.run_id, "reject")}
-                className="rounded-lg border border-line-strong px-4 py-2 text-danger disabled:opacity-50">Reject</button>
+                className="rounded-full border border-line-strong px-4 py-2 text-danger disabled:opacity-50">Reject</button>
             </div>
           )}
         </article>

@@ -3,7 +3,7 @@
 import RecordBoundary from "@/components/RecordBoundary";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Image from "next/image";
+import StoneSlot from "@/components/StoneSlot";
 import CitationText from "@/components/CitationText";
 import ConnectJira from "@/components/ConnectJira";
 import SourceReview from "@/components/SourceReview";
@@ -91,7 +91,7 @@ const PROMPT_IDEAS: { category: string; prompt: string }[] = [
 function CategoryTag({ category }: { category: string }) {
   return (
     <span
-      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+      className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${
         CATEGORY_STYLE[category] ?? CATEGORY_STYLE.General
       }`}
     >
@@ -255,7 +255,8 @@ export default function ChatPage() {
   const streaming = messages.some((m) => m.status === "streaming");
 
   return (
-    <div className="chat-layout">
+    <div className="chat-layout" data-empty={empty ? "" : undefined}>
+      <StoneSlot key={empty ? "new" : "talk"} className={empty ? "stone-chat" : "stone-talk"} pace={streaming || sending ? 9 : 1} />
       {/* Conversation list */}
       <aside id="chat-history" aria-label="Conversation history" className="chat-history" data-open={showHistory}>
         <div className="chat-history-top">
@@ -276,7 +277,7 @@ export default function ChatPage() {
                 key={c.id}
                 onClick={() => { openConversation(c.id); setShowHistory(false); }}
                 aria-current={c.id === activeId ? "true" : undefined}
-                className={`mb-1 block w-full truncate rounded-lg px-3 py-2 text-left text-[13px] ${
+                className={`mb-1 block w-full truncate rounded-lg px-3 py-2 text-left text-sm ${
                   c.id === activeId
                     ? "bg-surface text-foreground"
                     : "text-ink hover:bg-hover"
@@ -318,21 +319,8 @@ export default function ChatPage() {
           {messageError && <p role="alert">Could not load this conversation. Reload to try again.</p>}
           {empty ? (
             <div className="chat-welcome">
-              <div className="chat-intro">
-                <div className="chat-intro-copy">
-                  <h1>What does your project remember?</h1>
-                  <p>Ask about decisions, incidents, and project history. Follow the sources back to the original record.</p>
-                </div>
-                <Image
-                  src="/tacit-archive.webp"
-                  alt=""
-                  width={960}
-                  height={640}
-                  loading="eager"
-                  sizes="(max-width: 680px) 50vw, (max-width: 1100px) 45vw, 540px"
-                  className="chat-art"
-                />
-              </div>
+              <h1 className="chat-question">What does your project remember?</h1>
+              <p className="page-lede">Ask about decisions, incidents and history. Every answer links back to where it came from.</p>
               <div className="chat-suggestions">
                 {SUGGESTIONS.map((s) => (
                   <button
@@ -364,10 +352,10 @@ export default function ChatPage() {
         {showHints && (
           <div className="mx-6 mb-2 max-h-[45vh] overflow-y-auto rounded-xl border border-line-strong bg-surface p-3 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-[12px] font-medium text-foreground">Prompt ideas</p>
+              <p className="text-xs font-medium text-foreground">Prompt ideas</p>
               <button
                 onClick={() => setShowHints(false)}
-                className="text-[11px] text-muted hover:text-ink"
+                className="text-xs text-muted hover:text-ink"
               >
                 Close
               </button>
@@ -383,7 +371,7 @@ export default function ChatPage() {
                   className="flex w-full items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-accent-line hover:bg-hover"
                 >
                   <CategoryTag category={p.category} />
-                  <span className="text-[13px] text-ink">{p.prompt}</span>
+                  <span className="text-sm text-ink">{p.prompt}</span>
                 </button>
               ))}
             </div>
@@ -446,7 +434,7 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent-soft px-4 py-2.5 text-sm text-accent">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-hover px-4 py-2.5 text-sm text-foreground">
           {msg.content}
         </div>
       </div>
@@ -459,14 +447,11 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
       tabIndex={msg.id === undefined ? undefined : -1}
       className="flex gap-3.5 rounded-xl focus:outline-1 focus:outline-offset-4 focus:outline-accent"
     >
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-[13px] font-extrabold text-accent">
-        T
-      </div>
       <div className="min-w-0 flex-1 space-y-3.5">
         {msg.mode && (
-          <div className="text-[12px] font-bold text-foreground">{msg.mode}</div>
+          <div className="text-xs font-bold text-foreground">{msg.mode}</div>
         )}
-        <div className="text-[15px] leading-[1.7] text-foreground">
+        <div className="text-sm leading-[1.7] text-foreground">
           {msg.content ? (
             <CitationText text={msg.content} streaming={streaming} sources={msg.sources} onOpen={openSource} />
           ) : (
@@ -497,16 +482,16 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
                 type="button"
                 onClick={() => openSource(s)}
                 disabled={!!s.unavailable_reason || s.content == null}
-                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface py-1.5 pl-1.5 pr-3 text-[11.5px] font-medium text-ink transition-colors enabled:hover:border-accent-line enabled:hover:text-foreground disabled:opacity-60"
+                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface py-1.5 pl-1.5 pr-3 text-xs font-medium text-ink transition-colors enabled:hover:border-accent-line enabled:hover:text-foreground disabled:opacity-60"
                 title={s.unavailable_reason ?? s.title ?? "View saved source"}
               >
-                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-accent-soft font-mono text-[10px] text-accent">
+                <span className="flex h-[17px] w-[17px] items-center justify-center rounded-[5px] bg-accent-soft font-mono text-xs text-accent">
                   {i + 1}
                 </span>
                 <span className="max-w-[220px] truncate">{s.title ?? s.source_id}</span>
                 {s.unavailable_reason && <span className="text-ink">Unavailable</span>}
                 {s.linked_jira_key && (
-                  <span className="font-mono text-[10px] text-muted">{s.linked_jira_key}</span>
+                  <span className="font-mono text-xs text-muted">{s.linked_jira_key}</span>
                 )}
               </button>
             ))}

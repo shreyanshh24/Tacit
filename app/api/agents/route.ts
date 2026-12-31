@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {operationsDb,operationReads,databaseError} from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
 import { repositoryForProject } from "@/lib/projectRepository";
+import { isAgentColor } from "@/lib/agentColors";
 import { scheduleAgent, initScheduler } from "@/lib/agents/scheduler";
 
 export const runtime = "nodejs";
@@ -53,6 +54,8 @@ export async function POST(req: Request) {
   if (!["scrum", "tester", "pr_security", "pr_quality"].includes(type)) {
     return NextResponse.json({ error: "Invalid agent type" }, { status: 400 });
   }
+  const color = body?.config?.color;
+  if (body?.config) delete body.config.color;
   if (type === "pr_quality") {
     const repo = await repositoryForProject(session.projectId);
     const prNumber = body.config?.prNumber;
@@ -61,6 +64,8 @@ export async function POST(req: Request) {
     // Quoting private decisions on GitHub is opt-in.
     body.config = {repo, prNumber, ...(body.config.decisionDetails === true ? {decisionDetails:true} : {})};
   }
+  // Chosen once, when the agent is made.
+  if (isAgentColor(color)) body.config = {...body.config, color};
   const row=await operationsDb().create(session.projectId,type,body?.name||defaultName(type),
     JSON.stringify(body?.config??{}),body?.schedule_cron||null);
   const id=row.id;

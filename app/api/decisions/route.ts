@@ -31,6 +31,7 @@ export async function GET() {
       supersededBy: r.supersededBy,
       changedBy: r.changedBy,
       changedByName: r.changedByName,
+      savedByName: r.savedByName,
       changedAt: r.changedAt,
       changeReason: r.changeReason,
       title: r.title,

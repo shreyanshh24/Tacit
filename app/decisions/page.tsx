@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import StoneSlot from "@/components/StoneSlot";
+import Chevron from "@/components/Chevron";
+import Prose from "@/components/Prose";
+import SearchBox from "@/components/SearchBox";
+import { decidedAt, decidedBy, groupDecisions, searchDecisions, type DecisionGroup } from "@/lib/decisionGroups";
+import { shortDate } from "@/lib/dates";
+import { pickRings, type RingDecision } from "@/lib/rings";
 import TestOutcomes from "@/components/TestOutcomes";
 import ScrumProposals from "@/components/ScrumProposals";
 import SourceReview from "@/components/SourceReview";
@@ -33,6 +40,7 @@ interface Decision extends VersionedDecision {
   assumptionWarnings?: AssumptionWarning[];
   reasoning: string | null;
   outcome: string | null;
+  savedByName?: string | null;
   ts: string | null;
   alternatives: Alternative[];
   people: Person[];
@@ -96,14 +104,41 @@ export default function DecisionsPage() {
     return () => controller.abort();
   }, [load]);
 
+  // The ring for the decision being read lights up.
+  const [inView, setInView] = useState(0);
+  const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const groups = useMemo(() => groupDecisions(decisions ?? []), [decisions]);
+  const found = useMemo(() => searchDecisions(groups, query), [groups, query]);
+  const list = useRef<HTMLDivElement>(null);
+  const rings = useMemo(() => pickRings((decisions ?? []).filter(d => d.decision) as RingDecision[], inView ? [inView] : []), [decisions, inView]);
+  useEffect(() => {
+    const watch = new IntersectionObserver(entries => {
+      const hit = entries.find(e => e.isIntersecting);
+      if (hit) setInView(Number(hit.target.id.replace("decision-", "")));
+    }, { rootMargin: "-38% 0px -58% 0px" });
+    list.current?.querySelectorAll(".decision").forEach(row => watch.observe(row));
+    return () => watch.disconnect();
+  }, [decisions, query]);
+
   useEffect(() => {
     if (!decisions?.length) return;
-    const anchor = reviewTargetId(window.location.search, window.location.hash, "decision");
-    if (anchor) {
-      const target = document.getElementById(anchor);
-      target?.scrollIntoView({ block: "start" });
-      target?.focus({ preventScroll: true });
+    function go() {
+      const anchor = reviewTargetId(window.location.search, window.location.hash, "decision");
+      if (!anchor) return;
+      const id = Number(anchor.replace("decision-", ""));
+      // An earlier version sits inside its decision, so open that first.
+      setOpened(set => new Set(set).add(id));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const target = document.getElementById(anchor);
+        target?.scrollIntoView({ block: "start" });
+        target?.focus({ preventScroll: true });
+      }));
     }
+    const frame = requestAnimationFrame(go);
+    const jump = () => { window.history.replaceState(null, "", window.location.pathname + window.location.hash); setQuery(""); go(); };
+    window.addEventListener("hashchange", jump);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("hashchange", jump); };
   }, [decisions]);
 
   async function extract() {
@@ -129,10 +164,12 @@ export default function DecisionsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
+    <div className="page">
+      <StoneSlot className="stone-decisions" rings={rings.length || 9} active={rings.findIndex(r => r.id === inView)}
+        onPick={rings.length ? ring => document.getElementById("decision-" + rings[ring].id)?.scrollIntoView({ behavior: "smooth", block: "center" }) : undefined} />
       <header className="mb-9">
         <h1 className="archive-heading">Decision log</h1>
-        <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
+        <p className="page-lede">
           What the project decided, why, and how it turned out.
         </p>
       </header>
@@ -144,52 +181,108 @@ export default function DecisionsPage() {
         <button
           onClick={extract}
           disabled={extracting}
-          className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm text-accent hover:border-accent disabled:opacity-50"
+          className="button-quiet"
         >
-          {extracting ? "Extracting decisions…" : "↻ Re-extract from memory"}
+          {extracting ? "Extracting decisions…" : "Find new decisions"}
         </button>
         <span className="text-xs text-muted">
-          Find decisions in new or updated sources. Existing decisions stay in the log.
+          Reads new or updated sources. Existing decisions stay in the log.
         </span>
       </div>
 
       {extractionSummary && <p role="status" className="mb-4 text-sm text-ink">{extractionSummary}</p>}
 
       {error && (
-        <p className="mb-4 rounded-lg border border-danger/35 bg-danger/12 px-3 py-2 text-[13px] text-danger">
+        <p className="mb-4 rounded-full border border-danger/35 bg-danger/12 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       )}
 
       {decisions && decisions.length === 0 && (
-        <p className="rounded-xl border border-line bg-surface px-5 py-6 text-sm text-muted">
+        <p className="py-4 text-sm text-muted">
           No decisions extracted yet. Import Jira issues or capture docs, then click
-          &ldquo;Re-extract from memory.&rdquo;
+          &ldquo;Find new decisions.&rdquo;
         </p>
       )}
 
-      <div className="space-y-3">
-        {decisions?.map((d) => {
-          const oc = d.supersededBy ? "superseded" : (d.outcome ?? "unknown").toLowerCase();
-          return (
-            <div
-              key={d.id}
-              id={`decision-${d.id}`}
-              tabIndex={-1}
-              className="archive-record scroll-mt-20 p-5"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-semibold text-foreground">{d.title ?? "Untitled decision"}</h3>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide ${
-                    outcomeStyle[oc] ?? outcomeStyle.unknown
-                  }`}
-                >
-                  {oc}
-                </span>
-              </div>
-              {d.decision && <p className="mt-2 text-sm text-foreground">{d.decision}</p>}
-              <DecisionVersions item={d} decisions={decisions} reload={load} />
+      {groups.length > 0 && (
+        <div className="find-bar">
+          <SearchBox value={query} onChange={setQuery} label="Search decisions, people or tickets" />
+          <p role="status">{query.trim() ? `${found.length} of ${groups.length}` : groups.length + (groups.length === 1 ? " decision" : " decisions")}</p>
+        </div>
+      )}
+      {groups.length > 0 && !found.length && <p className="py-6 text-ink">No decision mentions that. Try a person, a ticket or fewer words.</p>}
+
+      <div ref={list} className="ledger">
+        {found.map(group => (
+          <DecisionEntry key={group.current.id} group={group} opened={opened} all={decisions ?? []} reload={load}
+            resolving={resolving} onResolve={resolveWarning} onLook={setInView} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Resolve = (assumptionId: number, decisionId: number, status: string) => void;
+
+function DecisionEntry({ group, opened, all, reload, resolving, onResolve, onLook }: {
+  group: DecisionGroup<Decision>; opened: ReadonlySet<number>; all: Decision[]; reload: () => Promise<void>;
+  resolving: boolean; onResolve: Resolve; onLook: (id: number) => void;
+}) {
+  const { current: d, earlier } = group;
+  // Null until someone clicks, so a link can open it.
+  const [thread, setThread] = useState<boolean | null>(null);
+  const showThread = thread ?? earlier.some(e => opened.has(e.id));
+  const by = decidedBy(d), outcome = (d.supersededBy ? "superseded" : d.outcome ?? "").toLowerCase();
+  return (
+    <article id={`decision-${d.id}`} tabIndex={-1} onPointerEnter={() => onLook(d.id)} className="ledger-row decision scroll-mt-20">
+      <div className="decision-when">
+        <time dateTime={decidedAt(d)}>{shortDate(decidedAt(d))}</time>
+        <span>#{d.id}</span>
+      </div>
+      <div className="min-w-0">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="decision-title">{d.title ?? "Untitled decision"}</h2>
+          {outcome && outcome !== "unknown" && (
+            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium first-letter:uppercase ${outcomeStyle[outcome] ?? outcomeStyle.unknown}`}>{outcome}</span>
+          )}
+        </div>
+        {d.decision && d.decision !== d.title && <p className="decision-text"><Prose>{d.decision}</Prose></p>}
+        {by && <p className="mt-1 text-xs text-muted">{d.changedByName ? "Changed by" : d.savedByName ? "Saved by" : "Decided by"} {by}</p>}
+        <DecisionAlerts d={d} resolving={resolving} onResolve={onResolve} />
+        <DecisionMore d={d} open={opened.has(d.id)} />
+        <DecisionVersions threaded item={d} decisions={all} reload={reload} />
+
+        {earlier.length > 0 && (
+          <div className="thread">
+            <button type="button" aria-expanded={showThread} className="thread-toggle" onClick={() => setThread(!showThread)}>
+              {showThread ? "Hide" : "Show"} {earlier.length} earlier {earlier.length === 1 ? "version" : "versions"} <Chevron open={showThread} />
+            </button>
+            {showThread && earlier.map((old, i) => {
+              const next = i ? earlier[i - 1] : d;
+              return (
+                <div key={old.id} id={`decision-${old.id}`} tabIndex={-1} className="thread-item scroll-mt-20">
+                  <p className="thread-why">
+                    Replaced {shortDate(next.changedAt)}{next.changedByName && " by " + next.changedByName}{next.changeReason && <>: “{next.changeReason}”</>}
+                  </p>
+                  <p className="thread-text"><Prose>{old.decision ?? old.title ?? ""}</Prose></p>
+                  <p className="text-xs text-muted">Version {old.version} · #{old.id} · from {shortDate(decidedAt(old))}{old.outcome && " · was " + old.outcome}</p>
+                  <DecisionAlerts d={old} resolving={resolving} onResolve={onResolve} />
+                  <DecisionMore d={old} open={opened.has(old.id)} />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** Things that need a person. These are never folded away. */
+function DecisionAlerts({ d, resolving, onResolve }: { d: Decision; resolving: boolean; onResolve: Resolve }) {
+  return (
+    <>
               {d.assumptionWarnings?.map(w => {
                 const resolved = w.resolution;
                 return (
@@ -207,8 +300,8 @@ export default function DecisionsPage() {
                       {RESOLUTION_STATES.map(st => (
                         <button key={st} type="button" disabled={resolving}
                           aria-pressed={resolved?.status === st}
-                          onClick={() => resolveWarning(w.assumptionId, d.id, st)}
-                          className="rounded-md border border-line-strong px-2.5 py-1 text-xs aria-pressed:bg-accent aria-pressed:text-accent-ink disabled:opacity-50">
+                          onClick={() => onResolve(w.assumptionId, d.id, st)}
+                          className="rounded-full border border-line-strong px-2.5 py-1 text-xs aria-pressed:bg-accent aria-pressed:text-accent-ink disabled:opacity-50">
                           {statusLabel[st]}
                         </button>
                       ))}
@@ -216,60 +309,35 @@ export default function DecisionsPage() {
                   </aside>
                 );
               })}
-              {d.supersededBy && d.outcome && (
-                <p className="mt-1 text-xs text-muted">Recorded outcome at the time · {d.outcome}</p>
-              )}
-              {d.reasoning && (
-                <p className="mt-1.5 text-[13px] leading-relaxed text-ink">
-                  <span className="text-muted">Why: </span>
-                  {d.reasoning}
-                </p>
-              )}
+      {!!d.sourceReview?.length && (
+        <div className="mt-3">
+          <SourceReview key={d.sourceReviewState?.version} flags={d.sourceReview} record="decision" recordId={d.id} state={d.sourceReviewState} />
+        </div>
+      )}
+    </>
+  );
+}
 
-              {d.alternatives.length > 0 && (
-                <div className="mt-3">
-                  <p className="text-[11px] font-medium uppercase tracking-widest text-muted">
-                    Alternatives considered
-                  </p>
-                  <ul className="mt-1 space-y-1">
-                    {d.alternatives.map((a, i) => (
-                      <li key={i} className="text-[13px] text-ink">
-                        <span className="text-ink">{a.option}</span>
-                        {a.why_rejected ? ` — ${a.why_rejected}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {d.people.map((p, i) => (
-                  <span
-                    key={i}
-                    className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink"
-                  >
-                    {p.name}
-                    {p.role_in_decision ? ` · ${p.role_in_decision}` : ""}
-                  </span>
-                ))}
-                <DecisionSources decisionId={d.id} sourceIds={d.source_ids} />
-                {d.ts && <span className="text-[11px] text-muted">{d.ts}</span>}
-              </div>
-              {!!d.sourceReview?.length && (
-                <div className="mt-3">
-                  <SourceReview
-                    key={d.sourceReviewState?.version}
-                    flags={d.sourceReview}
-                    record="decision"
-                    recordId={d.id}
-                    state={d.sourceReviewState}
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
+function DecisionMore({ d, open }: { d: Decision; open: boolean }) {
+  if (!d.reasoning && !d.alternatives.length && !d.people.length && !d.source_ids.length) return null;
+  return (
+    <details className="fold mt-3" open={open}>
+      <summary>Why and where it came from <Chevron /></summary>
+      <div className="space-y-3 pt-2">
+        {d.reasoning && <p className="text-ink"><Prose>{d.reasoning}</Prose></p>}
+        {d.alternatives.length > 0 && (
+          <div>
+            <p className="text-xs text-muted">Also considered</p>
+            <ul className="mt-1 space-y-1 text-ink">
+              {d.alternatives.map((a, i) => <li key={i}>{a.option}{a.why_rejected && <span className="text-muted">. {a.why_rejected}</span>}</li>)}
+            </ul>
+          </div>
+        )}
+        {d.people.some(p => p.name) && (
+          <p className="text-xs text-muted">{d.people.filter(p => p.name).map(p => p.name + (p.role_in_decision ? ` (${p.role_in_decision})` : "")).join(", ")}</p>
+        )}
+        <DecisionSources decisionId={d.id} sourceIds={d.source_ids} />
       </div>
-    </div>
+    </details>
   );
 }

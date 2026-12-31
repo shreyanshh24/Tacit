@@ -6,13 +6,20 @@ import {cardRun} from "@/lib/agentDisplay";
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import ConflictRings, { type Conflict } from "@/components/ConflictRings";
+import type { RingDecision } from "@/lib/rings";
+import { agentNote, agentState, agentTitle, describeAgent, prNumber, tally } from "@/lib/agentRows";
+import { AGENT_COLORS, agentCode, type AgentColor } from "@/lib/agentColors";
+import { ago } from "@/lib/dates";
+import AgentBadge from "@/components/AgentBadge";
+import BranchPicker from "@/components/BranchPicker";
+import Chevron from "@/components/Chevron";
+import Prose from "@/components/Prose";
+import SearchBox from "@/components/SearchBox";
 import {
   AgentType,
   TYPE_LABEL,
   TYPE_DESC,
-  StatusBadge,
-  Badge,
-  sevTone,
   RunResult,
   readRunResult,
 } from "@/components/agentUi";
@@ -21,6 +28,8 @@ interface LastRun {
   id: number;
   status: string;
   result: RunResult | null;
+  started_at?: string | null;
+  finished_at?: string | null;
   jira_ref: string | null;
   pr_ref: string | null;
 }
@@ -40,11 +49,31 @@ export default function AgentsPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
+  const [startPr, setStartPr] = useState(0);
 
   const [revision, setRevision] = useState(0);
   const [snapshot,setSnapshot]=useState<QueueRun[]>([]);
   const refresh=useCallback(()=>setRevision(n=>n+1),[]);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [decisions, setDecisions] = useState<RingDecision[]>([]);
+  const [pulls, setPulls] = useState<{ number: number; title: string }[]>([]);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<AgentType | "none" | "">("");
+  // The rings and pull request names add context. The page works without them.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/decisions", { signal: controller.signal }).then(r => r.ok ? r.json() : null)
+      .then(d => { if (!controller.signal.aborted && Array.isArray(d?.decisions)) setDecisions(d.decisions.filter((x: RingDecision) => x.decision)); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [revision]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/github/prs", { signal: controller.signal }).then(r => r.ok ? r.json() : null)
+      .then(d => { if (!controller.signal.aborted && Array.isArray(d?.prs)) setPulls(d.prs); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/agents", { signal: controller.signal })
@@ -61,29 +90,61 @@ export default function AgentsPage() {
     return () => controller.abort();
   }, [revision]);
 
+  const rows = agents.map(a => {
+    const run = cardRun(a.last_run, snapshot.filter(r => r.agent_id === a.id));
+    const result = run?.result ? readRunResult(run.result) : null;
+    const when = run && run.id === a.last_run?.id ? ago(a.last_run.finished_at ?? a.last_run.started_at) : "";
+    const pr = prNumber(a, run);
+    const change = agentTitle(a, TYPE_LABEL[a.type], pulls.find(p => p.number === pr)?.title || result?.title);
+    return { agent: a, run, result, when, pr, change, state: agentState(run, result) };
+  }).sort((a, b) => a.state.rank - b.state.rank || (b.run?.id ?? 0) - (a.run?.id ?? 0));
+  const words = (query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = rows.filter(r => {
+    const text = [agentCode(r.agent.type, r.agent.id), TYPE_LABEL[r.agent.type], r.change, r.agent.name, r.pr ? "#" + r.pr : "",
+      describeAgent(r.agent), r.state.label, r.result?.summary].join(" ").toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+  // One kind of agent is open at a time, starting with the one that needs you most.
+  const openType = picked || rows[0]?.agent.type;
+  const drifting = rows.filter(r => r.run?.status === "done" && r.result?.conflicts?.length);
+  const conflicts: Conflict[] = drifting.flatMap(r => r.result!.conflicts!.map(c => ({
+    key: r.run!.id + "-" + c.decisionId, agentId: r.agent.id, runId: r.run!.id, pr: r.pr, repo: String(r.agent.config.repo ?? ""),
+    change: r.change, decisionId: c.decisionId ?? 0, decisionTitle: c.title ?? "A saved decision",
+    code: c.code || c.explanation || "Goes against this decision.", when: r.when,
+  })));
+
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="archive-heading">Agents</h1>
-          <p className="mt-3 text-sm text-muted">
-            Manage your project&apos;s agents, schedules, and run history.
-          </p>
-        </div>
+    <div className="agents-page">
+      {!loading && !loadFailed && (
+        <RecordBoundary label="conflicts">
+          <ConflictRings conflicts={conflicts} changes={drifting.length} decisions={decisions}
+            working={rows.some(r => r.state.tone === "active")}
+            compared={rows.filter(r => r.result?.decisionsChecked).length}
+            reviewed={rows.filter(r => r.agent.type === "pr_quality" && r.run?.status === "done").length}
+            waiting={pulls.filter(p => !rows.some(r => r.agent.type === "pr_quality" && r.pr === p.number))}
+            onCheck={pr => {
+              setStartPr(pr);
+              setShowNew(true);
+              requestAnimationFrame(() => document.getElementById("new-agent")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+            }} />
+        </RecordBoundary>
+      )}
+
+      <div className="agents-head">
+        <h2 className="section-heading">Your agents</h2>
+        {rows.length > 0 && <SearchBox value={query || ""} onChange={setQuery} label="Search agents, pull requests or branches" />}
         <button
-          onClick={() => setShowNew((s) => !s)}
+          onClick={() => { setStartPr(0); setShowNew((s) => !s); }}
           aria-expanded={showNew}
-          className={`rounded-lg border px-3 py-2 text-sm font-medium ${
-            showNew ? "border-line-strong bg-surface text-ink hover:bg-hover" : "border-transparent bg-accent text-accent-ink hover:bg-accent-hover"
-          }`}
+          className={showNew ? "button-quiet" : "button-main"}
         >
-          {showNew ? "Close" : "+ New agent"}
+          {showNew ? "Close" : "New agent"}
         </button>
       </div>
-
-      <JobQueue onChange={refresh} onSnapshot={setSnapshot}/>
       {showNew && (
         <NewAgentForm
+          key={startPr}
+          startPr={startPr}
           onCreated={(newId) => {
             setShowNew(false);
             if (newId) router.push(`/agents/${newId}`);
@@ -92,110 +153,114 @@ export default function AgentsPage() {
         />
       )}
 
-      <div className="mt-6 space-y-3">
+      <div className="agents-list">
         {loading ? (
-          <p className="text-sm text-muted">Loading…</p>
+          <p className="py-4 text-sm text-muted">Loading…</p>
         ) : loadFailed ? (
-          <button onClick={() => setRevision(n => n + 1)}>Could not load agents. Retry</button>
+          <button className="py-4 underline" onClick={() => setRevision(n => n + 1)}>Could not load agents. Retry</button>
         ) : agents.length === 0 ? (
-          <p className="text-sm text-muted">No agents yet. Create one to get started.</p>
+          <p className="py-4 text-sm text-muted">No agents yet. Create one to get started.</p>
         ) : (
-          agents.map((a) => (
-            <RecordBoundary key={a.id} label="agent">
-              <AgentCard
-                agent={{...a,last_run:cardRun(a.last_run,snapshot.filter(r=>r.agent_id===a.id))}}
-                onOpen={() => router.push(`/agents/${a.id}`)}
-                onRun={() =>
-                  router.push(
-                    a.type === "scrum" || a.type === "pr_quality" ? `/agents/${a.id}` : `/agents/${a.id}?run=1`
-                  )
-                }
-              />
-            </RecordBoundary>
-          ))
+          <>
+            {words.length > 0 && !matches.length && <p className="py-5 text-ink">No agent matches that.</p>}
+            {TYPES.map(type => {
+              const mine = matches.filter(r => r.agent.type === type);
+              if (words.length > 0 && !mine.length) return null;
+              const open = words.length > 0 || openType === type;
+              return (
+                <section key={type} className="agent-type">
+                  <h3>
+                    <button type="button" aria-expanded={open} disabled={words.length > 0 || !mine.length} className="agent-type-bar"
+                      onClick={() => setPicked(open ? "none" : type)}>
+                      <span className="agent-type-name">{TYPE_LABEL[type]}</span>
+                      <span className="agent-type-count">{mine.length}</span>
+                      <span className="agent-type-tally">{mine.length ? tally(mine.map(r => r.state)) : "None yet"}</span>
+                      {mine.length > 0 && <Chevron open={open} />}
+                    </button>
+                  </h3>
+                  {open && mine.map(row => (
+                    <RecordBoundary key={row.agent.id} label="agent">
+                      <AgentRow
+                        {...row}
+                        onOpen={() => router.push(`/agents/${row.agent.id}`)}
+                        onRun={() => router.push(`/agents/${row.agent.id}?run=1`)}
+                        onDeleted={refresh}
+                      />
+                    </RecordBoundary>
+                  ))}
+                </section>
+              );
+            })}
+          </>
         )}
       </div>
+
+      <JobQueue onChange={refresh} onSnapshot={setSnapshot}/>
     </div>
   );
 }
 
-function AgentCard({
-  agent,
-  onOpen,
-  onRun,
-}: {
-  agent: Agent;
-  onOpen: () => void;
-  onRun: () => void;
-}) {
-  const run = agent.last_run;
-  const res = run?.result ? readRunResult(run.result) : null;
-  const watchInfo =
-    agent.type === "pr_security"
-      ? `watching ${String(agent.config.baseBranch || agent.config.branch || "main")}`
-      : "";
+const TYPES: AgentType[] = ["pr_quality", "pr_security", "tester", "scrum"];
 
+function AgentRow({ agent, run, result, when, pr, change, state, onOpen, onRun, onDeleted }: {
+  agent: Agent; run: LastRun | null; result: ReturnType<typeof readRunResult> | null; when: string; pr: number; change: string;
+  state: ReturnType<typeof agentState>; onOpen: () => void; onRun: () => void; onDeleted: () => void;
+}) {
+  const opensOnly = agent.type === "scrum" || agent.type === "pr_quality";
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const code = agentCode(agent.type, agent.id);
+  async function remove() {
+    setBusy(true);
+    setError("");
+    const response = await fetch(`/api/agents/${agent.id}`, { method: "DELETE" }).catch(() => null);
+    setBusy(false);
+    if (response?.ok) return onDeleted();
+    const data = await response?.json().catch(() => null);
+    setError(data?.error ?? "Could not delete this agent. Try again.");
+  }
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-start justify-between gap-3">
-        <button onClick={onOpen} className="min-w-0 text-left">
-          <div className="flex items-center gap-2">
-            <span className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
-              {TYPE_LABEL[agent.type]}
-            </span>
-            <span className="text-sm font-medium text-foreground hover:underline">{agent.name}</span>
-            {agent.schedule_cron && (
-              <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
-                ⏱ {agent.schedule_cron}
-              </span>
-            )}
-            {watchInfo && (
-              <span className="rounded bg-info/12 px-1.5 py-0.5 text-[10px] text-info">
-                👀 {watchInfo}
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-[12px] text-muted">
-            {Object.entries(agent.config)
-              .map(([k, v]) => `${k}: ${v}`)
-              .join(" · ") || TYPE_DESC[agent.type]}
-          </p>
-        </button>
-        <button
-          onClick={onRun}
-          className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-xs text-foreground hover:bg-hover"
-        >
-          {agent.type === "scrum" || agent.type === "pr_quality" ? "Open" : "Run now"}
+    <div className="agent-row">
+      <AgentBadge type={agent.type} id={agent.id} config={agent.config} />
+      <button type="button" onClick={onOpen} className="agent-row-main">
+        <span className="agent-row-title">{change}</span>
+        <span className="agent-row-meta">{[agent.type === "pr_quality" && pr > 0 && "Pull request " + pr, agentNote(agent, TYPE_LABEL[agent.type])].filter(Boolean).join(" · ")}</span>
+        {result?.summary && <span className="agent-row-summary"><Prose>{result.summary}</Prose></span>}
+        {result?.incomplete && <span className="text-xs text-warning">Some result details are unavailable.</span>}
+      </button>
+      <div className="agent-row-state">
+        <span data-tone={state.tone}>{state.label}</span>
+        <span className="text-xs text-muted">
+          {[when, run?.jira_ref && "posted to " + run.jira_ref, run?.pr_ref && "commented on #" + run.pr_ref].filter(Boolean).join(" · ")}
+        </span>
+      </div>
+      <div className="agent-row-actions">
+        <button type="button" onClick={opensOnly ? onOpen : onRun} className="agent-row-action">{opensOnly ? "Open" : "Run now"}</button>
+        <button type="button" onClick={() => { setAsking(!asking); setError(""); }} aria-expanded={asking} aria-label={"Delete " + code} title="Delete" className="icon-button">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none">
+            <path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
-
-      {run && (
-        <button
-          onClick={onOpen}
-          className="mt-3 flex w-full flex-wrap items-center gap-2 rounded-lg border border-line bg-inset p-3 text-left"
-        >
-          <StatusBadge status={run.status} />
-          {res?.verdict && (
-            <Badge tone={res.verdict === "pass" ? "green" : res.verdict === "fail" ? "red" : "gray"}>
-              {res.verdict}
-            </Badge>
-          )}
-          {res?.severity && <Badge tone={sevTone(res.severity)}>severity: {res.severity}</Badge>}
-          {run.jira_ref && <span className="text-[11px] text-info">→ {run.jira_ref}</span>}
-          {run.pr_ref && <span className="text-[11px] text-info">→ PR #{run.pr_ref}</span>}
-          {res?.incomplete && <span className="text-xs text-warning">Some result details are unavailable.</span>}
-          {res?.summary && (
-            <span className="w-full text-[12px] text-ink">{res.summary}</span>
-          )}
-        </button>
+      {asking && (
+        <div className="agent-row-ask">
+          <p>Delete {code} and all its runs? Comments already posted on GitHub or Jira stay there.</p>
+          {error && <p role="alert" className="text-danger">{error}</p>}
+          <div className="flex gap-3">
+            <button type="button" disabled={busy} onClick={remove} className="button-quiet text-danger">{busy ? "Deleting…" : "Delete agent"}</button>
+            <button type="button" disabled={busy} onClick={() => setAsking(false)} className="button-quiet">Keep it</button>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
-  const [type, setType] = useState<AgentType>("tester");
+function NewAgentForm({ onCreated, startPr }: { onCreated: (newId?: number) => void; startPr: number }) {
+  const [type, setType] = useState<AgentType>(startPr ? "pr_quality" : "tester");
   const [saving, setSaving] = useState(false);
+  const [color, setColor] = useState<AgentColor | "">("");
   const [ticketKey, setTicketKey] = useState("");
   const [branch, setBranch] = useState("");
   const [baseBranch, setBaseBranch] = useState("main");
@@ -204,7 +269,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   const [branches, setBranches] = useState<string[]>([]);
   const [branchError, setBranchError] = useState(false);
   const [pulls, setPulls] = useState<{repo:string; prs:{number:number; title:string; baseRefName:string}[]}>();
-  const [prNumber, setPrNumber] = useState("");
+  const [prNumber, setPrNumber] = useState(startPr ? String(startPr) : "");
   const [decisionDetails, setDecisionDetails] = useState(false);
   const [error, setError] = useState("");
 
@@ -241,6 +306,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
         : type === "pr_security"
           ? { baseBranch }
           : { folder, branch: "main" };
+    config.color = color;
     const body: Record<string, unknown> = { type, config };
     if (type === "scrum" && cron) body.schedule_cron = cron;
     const r = await fetch("/api/agents", {
@@ -254,7 +320,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-line bg-surface p-4">
+    <div id="new-agent" className="mt-5 max-w-3xl rounded-xl bg-surface p-6">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Agent type">
         {(["tester", "pr_quality", "pr_security", "scrum"] as AgentType[]).map((t) => (
           <button
@@ -264,23 +330,13 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
               setType(t); setError(""); setPulls(undefined); setPrNumber(""); setDecisionDetails(false);
             }}
             aria-pressed={type === t}
-            className={`rounded-lg border px-3 py-1.5 text-xs ${
-              type === t
-                ? "border-accent-line bg-accent-soft text-accent"
-                : "border-line bg-inset text-ink hover:bg-hover"
-            }`}
+            className="choice"
           >
             {TYPE_LABEL[t]}
           </button>
         ))}
       </div>
-      <p className="mt-2 text-[12px] text-muted">{TYPE_DESC[type]}</p>
-
-      <datalist id="repo-branches">
-        {branches.map((b) => (
-          <option key={b} value={b} />
-        ))}
-      </datalist>
+      <p className="mt-2 text-xs text-muted">{TYPE_DESC[type]}</p>
 
       <div className="mt-3 space-y-2">
         {error && <p role="alert" className="text-sm text-muted">{error}</p>}
@@ -292,7 +348,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
             </select>
           </Field>)}
         {type === "pr_quality" && !error && pulls && (
-          <label className="flex items-start gap-2 text-[12px] text-ink">
+          <label className="flex items-start gap-2 text-xs text-ink">
             <input type="checkbox" className="mt-0.5" checked={decisionDetails} onChange={e => setDecisionDetails(e.target.checked)} />
             <span>Explain decision conflicts on GitHub. Anyone who can see the pull request will be able to read them. When off, the explanation stays in Tacit.</span>
           </label>
@@ -301,13 +357,7 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
         {type === "tester" && (
           <>
             <Field label="Branch">
-              <input
-                list="repo-branches"
-                value={branch}
-                placeholder="Select or enter a branch"
-                onChange={(e) => setBranch(e.target.value)}
-                className={inputCls}
-              />
+              <BranchPicker value={branch} onChange={setBranch} branches={branches} placeholder="Select or enter a branch" />
             </Field>
             <Field label="Jira ticket">
               <input value={ticketKey} placeholder="Enter a ticket key" onChange={(e) => setTicketKey(e.target.value)} className={inputCls} />
@@ -316,18 +366,12 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
         )}
         {type === "pr_security" && (
           <Field label="Branch to watch (PRs targeting this branch get reviewed)">
-            <input
-              list="repo-branches"
-              value={baseBranch}
-              onChange={(e) => setBaseBranch(e.target.value)}
-              className={inputCls}
-              placeholder="main"
-            />
+            <BranchPicker value={baseBranch} onChange={setBaseBranch} branches={branches} placeholder="main" />
           </Field>
         )}
         {type === "scrum" && (
           <>
-            <p className="text-[12px] text-muted">
+            <p className="text-xs text-muted">
               Watches a folder of transcripts. A daily scan processes each new transcript in one
               run, auto-detecting the tickets it mentions (e.g. <code>CRM360-22</code>) and logging
               any decisions.
@@ -347,10 +391,22 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
         )}
       </div>
 
+      <fieldset className="mt-5">
+        <legend className="text-xs text-muted">Pick a colour. It stays with this agent for good.</legend>
+        <div className="swatches">
+          {(Object.keys(AGENT_COLORS) as AgentColor[]).map(name => (
+            <label key={name} title={name[0].toUpperCase() + name.slice(1)}>
+              <input type="radio" name="agent-color" value={name} checked={color === name} onChange={() => setColor(name)} aria-label={name} />
+              <span style={{ backgroundColor: AGENT_COLORS[name] }}>{agentCode(type)}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <button
         onClick={create}
-        disabled={saving || (type === "tester" && (!branch.trim() || !ticketKey.trim())) || (type === "pr_quality" && !prNumber)}
-        className="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
+        disabled={saving || !color || (type === "tester" && (!branch.trim() || !ticketKey.trim())) || (type === "pr_quality" && !prNumber)}
+        className="button-main mt-5"
       >
         {saving ? "Creating…" : "Create agent"}
       </button>
@@ -358,13 +414,12 @@ function NewAgentForm({ onCreated }: { onCreated: (newId?: number) => void }) {
   );
 }
 
-const inputCls =
-  "w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-foreground focus:border-accent";
+const inputCls = "field";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-muted">{label}</span>
+      <span className="mb-1 block text-xs text-muted">{label}</span>
       {children}
     </label>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import Chevron from "@/components/Chevron";
 import { useState } from "react";
 import { useSession } from "./SessionProvider";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -47,26 +48,24 @@ export default function TopBar() {
               {initials}
             </span>
             <span className="hidden max-w-32 truncate text-sm text-foreground sm:inline">{member?.name}</span>
-            <span className={`text-muted transition-transform ${menu ? "rotate-180" : ""}`}>⌄</span>
+            <Chevron open={menu} />
           </button>
 
           {menu && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
-              <div className="absolute right-0 top-11 z-20 w-52 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xl">
-                <div className="border-b border-line px-4 py-3">
+              <div className="menu menu-account right-0 top-12">
+                <div className="menu-head">
                   <p className="text-sm font-medium text-foreground">{member?.name}</p>
-                  <p className="text-[11px] text-muted">
-                    {member?.role ? `${member.role} · ` : ""}
-                    {demo ? team?.name : member?.email}
-                  </p>
+                  <p className="text-xs text-muted">{demo ? team?.name : member?.email}</p>
+                  {member?.role && <p className="text-xs text-muted">{member.role}</p>}
                 </div>
                 {demo && <button
                   onClick={() => {
                     setMenu(false);
                     setSession({ memberId: null });
                   }}
-                  className="block w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-hover"
+                  className="menu-item"
                 >
                   Switch member
                 </button>}
@@ -75,7 +74,7 @@ export default function TopBar() {
                     setMenu(false);
                     setSession({ projectId: null });
                   }}
-                  className="block w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-hover"
+                  className="menu-item"
                 >
                   Switch project
                 </button>
@@ -84,7 +83,7 @@ export default function TopBar() {
                     setMenu(false);
                     logout();
                   }}
-                  className="block w-full border-t border-line px-4 py-2.5 text-left text-sm text-danger hover:bg-danger/12"
+                  className="menu-item text-danger"
                 >
                   Log out
                 </button>

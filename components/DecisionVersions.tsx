@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { shortDate } from "@/lib/dates";
 
 export interface VersionedDecision {
   id: number;
@@ -16,12 +17,14 @@ export interface VersionedDecision {
   sourceReview?: unknown[];
 }
 
-const field = "w-full rounded-md border border-line-strong bg-surface p-2 text-sm text-foreground";
+const field = "field";
 
-export default function DecisionVersions({item, decisions, reload}: {
+export default function DecisionVersions({item, decisions, reload, threaded = false}: {
   item: VersionedDecision;
   decisions: VersionedDecision[];
   reload: () => Promise<void>;
+  /** The page already shows the earlier versions and why they changed. */
+  threaded?: boolean;
 }) {
   const [open,setOpen] = useState(false);
   const [target,setTarget] = useState("");
@@ -58,21 +61,21 @@ export default function DecisionVersions({item, decisions, reload}: {
 
   return <div className="mt-3 text-xs text-muted">
     <div className="flex flex-wrap items-center gap-3">
-      <span>Version {item.version} · #{item.id}</span>
-      {item.replaces && <a className="text-accent underline" href={"/decisions?decision="+item.replaces}>
+      {!threaded ? <span>Version {item.version} · #{item.id}</span> : item.version > 1 && <span>Version {item.version}</span>}
+      {!threaded && item.replaces && <a className="text-accent underline" href={"/decisions?decision="+item.replaces}>
         Replaces #{item.replaces}
       </a>}
       {item.supersededBy
         ? <a className="text-accent underline" href={"/decisions?decision="+item.supersededBy}>
             Superseded by #{item.supersededBy}
           </a>
-        : <span>Current version</span>}
-      {canEdit && !open && <button className="text-accent hover:underline" onClick={()=>{
+        : null}
+      {canEdit && !open && <button className="text-accent underline" onClick={()=>{
         setOpen(true); setError(""); setTarget("");
-      }}>New version</button>}
+      }}>{threaded ? "Change this decision" : "New version"}</button>}
     </div>
-    {item.changedAt && <p className="mt-2 break-words">
-      {item.changedByName || "Member #"+item.changedBy} · {item.changedAt} UTC · {item.changeReason}
+    {!threaded && item.changedAt && <p className="mt-2 break-words">
+      {item.changedByName || "Member #"+item.changedBy} · <time dateTime={item.changedAt}>{shortDate(item.changedAt)}</time> · {item.changeReason}
     </p>}
     {canEdit && open && <form onSubmit={save} className="mt-3 space-y-3 rounded-lg border border-line-strong p-4">
       <p>Agents will use the replacement for this decision’s tickets. Earlier versions and their citations stay in the log.</p>
@@ -95,7 +98,7 @@ export default function DecisionVersions({item, decisions, reload}: {
       </label>
       {error && <p role="alert" className="text-danger">{error}</p>}
       <div className="flex items-center gap-4">
-        <button type="submit" disabled={busy || (!!target && !selected)} className="rounded-md border border-line-strong px-3 py-2 text-accent">
+        <button type="submit" disabled={busy || (!!target && !selected)} className="rounded-full border border-line-strong px-3 py-2 text-accent">
           {busy ? "Saving…" : "Replace decision #"+item.id}
         </button>
         <button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancel</button>

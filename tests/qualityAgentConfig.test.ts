@@ -20,3 +20,12 @@ test("posting decision details is off unless the request sets exactly true", asy
   const plain = { repo: "org/shop", prNumber: 4 };
   assert.deepEqual(saved.map(s => JSON.parse(s)), [plain, plain, plain, plain, { ...plain, decisionDetails: true }]);
 });
+
+test("an agent keeps a colour from the palette and nothing else", async () => {
+  const { POST } = await import("../app/api/agents/route");
+  saved.length = 0;
+  for (const color of ["clay", "red; background:url(x)", "toString"])
+    await POST(new Request("http://localhost", { method: "POST", body: JSON.stringify({ type: "tester", config: { branch: "v2", ticketKey: "A-1", color } }) }));
+  const plain = { branch: "v2", ticketKey: "A-1" };
+  assert.deepEqual(saved.map(s => JSON.parse(s)), [{ ...plain, color: "clay" }, plain, plain]);
+});

@@ -37,14 +37,14 @@ export default function ReviewQueue({
         ))}
       </div>
       {visibleItems.length === 0 ? (
-        <p className="rounded-xl border border-line-strong bg-surface px-5 py-5 text-sm text-ink">
+        <p className="border-y border-line py-6 text-sm text-ink">
           {activeTab === "reviewed"
             ? "No reviewed records in this project."
             : "No records need review in this project."}
         </p>
       ) : (
         <ul aria-label={activeTab === "reviewed" ? "Reviewed records" : "Records needing review"}
-          className="divide-y divide-line-strong rounded-xl border border-line-strong bg-surface">
+          className="divide-y divide-line border-y border-line">
           {visibleItems.map((item) => {
             const { type, id, title, href, flagCount } = item;
             // Let Chat load the exact conversation and answer from a fresh URL.
@@ -56,11 +56,11 @@ export default function ReviewQueue({
                 <RecordLink
                   href={href}
                   {...navigation}
-                  className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 px-4 py-4 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-5"
+                  className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 py-5 transition-colors hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent "
                 >
                   <div className="min-w-0">
                     <p className="text-xs text-ink">{type === "decision" ? "Decision" : `Chat answer #${id}`}</p>
-                    <p className="mt-1 break-words text-sm font-medium text-foreground">{title}</p>
+                    <p className="mt-1 break-words font-[family-name:var(--font-marcellus)] text-xl text-foreground">{title}</p>
                   </div>
                   {isReviewed(item) ? <ReviewDetails item={item} /> : (
                     <span className="text-xs font-medium text-accent">
@@ -74,7 +74,7 @@ export default function ReviewQueue({
                     aria-label={`Undo Review for ${type === "decision" ? title : `chat answer #${id}`}`}
                     disabled={!!undoInProgress}
                     onClick={() => onUndo(item)}
-                    className="m-3 shrink-0 rounded-md border border-line-strong px-3 py-2 text-xs font-medium text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+                    className="m-3 shrink-0 rounded-full border border-line-strong px-3 py-2 text-xs font-medium text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
                   >
                     {undoInProgress === item.undoToken ? "Undoing…" : "Undo Review"}
                   </button>

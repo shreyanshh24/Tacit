@@ -116,8 +116,8 @@ function ConnectionSettings({ projectId }: { projectId: number }) {
   }
 
   return (
-    <section className="mb-10 space-y-4 rounded-xl border border-line bg-surface p-5 text-sm text-ink">
-      <h2 className="font-semibold">GitHub repository</h2>
+    <section className="mb-10 space-y-4 border-t border-line pt-5 text-sm text-ink">
+      <h2 className="section-heading">GitHub repository</h2>
       <p className="text-muted">
         All three agents and document sync use this project’s repository.
       </p>
@@ -139,7 +139,7 @@ function ConnectionSettings({ projectId }: { projectId: number }) {
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Project repository"
-            className="min-w-0 flex-1 rounded-lg border border-line bg-surface p-2"
+            className="field min-w-0 flex-1"
             value={selected}
             disabled={busy}
             onChange={(e) => setSelected(e.target.value)}
@@ -290,8 +290,8 @@ function LegacyRepository({ projectId }: { projectId: number }) {
   }, [attempt]);
 
   return (
-    <section className="mb-10 rounded-xl border border-line bg-surface p-5">
-      <h2 className="text-sm font-semibold text-foreground">
+    <section className="mb-10 border-t border-line pt-5">
+      <h2 className="section-heading">
         GitHub repository
       </h2>
       <p className="mt-1 text-sm text-muted">
@@ -312,7 +312,7 @@ function LegacyRepository({ projectId }: { projectId: number }) {
             setResult(null);
             setAttempt((n) => n + 1);
           }}
-          className="rounded-lg border border-line-strong px-3 py-2 text-sm text-foreground disabled:opacity-50"
+          className="rounded-full border border-line-strong px-3 py-2 text-sm text-foreground disabled:opacity-50"
         >
           Check access
         </button>

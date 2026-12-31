@@ -59,11 +59,11 @@ function features<A extends boolean>(run:Execute<A>,pg:boolean){
       const feed=yield* rows<Row>(sql(`SELECT a.*,m.name AS member_name,
         (SELECT count(*) FROM @.comments c WHERE c.activity_id=a.id) AS comment_count
         FROM @.activities a LEFT JOIN @.members m ON m.id=a.member_id AND m.team_id=a.team_id
-        WHERE a.team_id=? ORDER BY a.id DESC LIMIT 200`,team));
+        WHERE a.team_id=? AND a.type<>'memory' ORDER BY a.id DESC LIMIT 200`,team)); // Questions stay with the person who asked.
       if(!feed.length) return [];
       const tagged=yield* rows<Row>(sql(tags+` AND a.id IN (${feed.map(()=>"?").join(",")}) ORDER BY t.id`,team,...feed.map(a=>a.id)));
       return feed.map(a=>({...a,comment_count:Number(a.comment_count),tags:tagged.filter(t=>t.activity_id===a.id)
-        .map(t=>({member_name:t.member_name,member_role:t.member_role}))}));
+        .map(t=>({member_id:t.member_id,member_name:t.member_name,member_role:t.member_role}))}));
     })()),
     comments:(team:number,id:number)=>run(rows<Row>(sql(comments+" ORDER BY c.id",team,id))),
     comment:(team:number,id:number,member:number,body:string)=>run((function*(){

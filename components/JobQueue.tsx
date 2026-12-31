@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {serviceLabel} from "@/lib/agentDisplay";
 import Link from "next/link";
+import Chevron from "./Chevron";
 import {StatusBadge} from "./agentUi";
 
 export type QueueRun={id:number;agent_id:number;name:string;status:string;enqueued_at:string|null;
@@ -19,6 +20,7 @@ export default function JobQueue({onChange,onSnapshot}:{onChange:()=>void;onSnap
   const [confirm,setConfirm]=useState<number>();
   const [notice,setNotice]=useState("");
   const [expanded,setExpanded]=useState(false);
+  const [open,setOpen]=useState(false);
   useEffect(()=>{
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -59,22 +61,24 @@ export default function JobQueue({onChange,onSnapshot}:{onChange:()=>void;onSnap
   }
   if(offline) return <p role="alert" className="mt-6 text-sm text-muted">Queue unavailable. Reconnecting…</p>;
   if(!data?.enabled) return null;
-  return <section aria-label="Job queue" className="mt-6 rounded-xl border border-line bg-surface p-4 text-sm">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">Job queue</h2>
-      <span className={data.online?"text-ink":"text-warning"}>
-        {serviceLabel(data.online,data.draining)}
-      </span>
-    </div>
-    <p className="mt-1 text-xs text-muted">This project · {data.queued} queued · {data.running} active</p>
-    <p className="mt-1 text-xs text-muted">The execution service is shared across projects. Only this project’s runs appear here.</p>
+  const visible=open?data.runs.slice(0,expanded?50:4):[];
+  const failed=data.runs.filter(r=>r.retryable).length;
+  return <section aria-label="Job queue" className="job-queue text-sm">
+    <button type="button" aria-expanded={open} className="queue-line" onClick={()=>setOpen(!open)}>
+      <span className="font-semibold text-foreground">Job queue</span>
+      <span className={data.online?undefined:"text-warning"}>{serviceLabel(data.online,data.draining)}</span>
+      <span>{data.running} running, {data.queued} waiting</span>
+      {failed>0&&<span>{failed} can be retried</span>}
+      <Chevron open={open}/>
+    </button>
+    {open&&<><p className="mt-1 text-xs text-muted">The execution service is shared across projects. Only this project’s runs appear here.</p>
     <details className="mt-2 text-xs text-muted">
       <summary className="cursor-pointer">Service health</summary>
       <p>{data.online} online · {data.draining} draining · {data.stale} stale
         {data.last_seen && " · Last heartbeat "+new Date(data.last_seen).toLocaleTimeString()}</p>
-    </details>
+    </details></>}
     {!data.online && <p className="mt-2 text-xs text-muted">Jobs will wait for a worker. Start one with <code>npm run worker</code>.</p>}
-    {data.runs.slice(0,expanded?50:4).map(r=><div key={r.id} className="mt-3 border-t border-line pt-3">
+    {visible.map(r=><div key={r.id} className="mt-3 border-t border-line pt-3">
       <div className="flex flex-wrap items-center gap-3">
         <Link className="mr-auto hover:underline" href={"/agents/"+r.agent_id+"?runId="+r.id}>
           {r.name} <span className="text-muted">#{r.id}</span>
@@ -97,7 +101,7 @@ export default function JobQueue({onChange,onSnapshot}:{onChange:()=>void;onSnap
         </div>
       </div>}
     </div>)}
-    {data.runs.length>4&&<button className="mt-3 text-xs underline" onClick={()=>setExpanded(!expanded)}>
+    {open&&data.runs.length>4&&<button className="mt-3 text-xs underline" onClick={()=>setExpanded(!expanded)}>
       {expanded?"Show fewer":"Show "+data.runs.length+" runs"}</button>}
     <p role="status" className="mt-2 text-xs text-muted">{notice}</p>
   </section>;

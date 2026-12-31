@@ -67,13 +67,13 @@ export default function ScrumProposals({ reload }: { reload: () => Promise<void>
   return (
     <section aria-label="Daily Scrum proposals" className="mb-8 space-y-3 text-sm text-ink">
       {items.length > 0 && <>
-        <h2 className="text-lg font-semibold">Daily Scrum · Awaiting approval ({items.length})</h2>
+        <h2 className="section-heading">Daily Scrum · Awaiting approval ({items.length})</h2>
         <p className="text-muted">Check these suggestions against the standup. Only approved decisions enter project memory.</p>
       </>}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert" className="text-danger">{error}</p>}
       {items.map(item => (
-        <article key={item.id} className="space-y-3 rounded-xl border border-line-strong bg-surface p-5 wrap-anywhere">
+        <article key={item.id} className="space-y-3 border-t border-line py-5 wrap-anywhere">
           <p className="text-xs text-muted">Run #{item.run_id} · {item.sources.join(", ")} · {item.outcome}</p>
           <h3 className="font-semibold">{item.title}</h3>
           <p>{item.decision}</p>
@@ -86,9 +86,9 @@ export default function ScrumProposals({ reload }: { reload: () => Promise<void>
           </details>
           <div className="flex flex-wrap gap-3">
             <button disabled={busy} onClick={() => review(item, "approve")}
-              className="rounded-lg bg-accent px-4 py-2 font-medium text-accent-ink disabled:opacity-50">Approve &amp; save</button>
+              className="button-main">Approve &amp; save</button>
             <button disabled={busy} onClick={() => review(item, "reject")}
-              className="rounded-lg border border-line-strong px-4 py-2 text-danger disabled:opacity-50">Reject</button>
+              className="rounded-full border border-line-strong px-4 py-2 text-danger disabled:opacity-50">Reject</button>
           </div>
         </article>
       ))}

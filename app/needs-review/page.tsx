@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "@/components/SessionProvider";
+import StoneSlot from "@/components/StoneSlot";
 import ReviewQueue, { type ReviewTab } from "@/components/ReviewQueue";
 import type { ProjectReviewLists, ReviewedItem } from "@/lib/needsReview";
 
@@ -64,10 +65,11 @@ function ProjectReviewList({ projectId, projectName }: { projectId: number; proj
   }
 
   return (
-    <section className="mx-auto max-w-4xl px-4 py-12 sm:px-8 sm:py-14">
+    <section className="page">
+      <StoneSlot className="stone-review" />
       <header className="mb-8">
         <h1 className="archive-heading">Needs Review</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted">
+        <p className="page-lede">
           Review flagged decisions and chat answers in {projectName}.
         </p>
       </header>
@@ -79,7 +81,7 @@ function ProjectReviewList({ projectId, projectName }: { projectId: number; proj
         </p>
       )}
       {error ? (
-        <p role="alert" className="rounded-lg border border-danger/35 px-4 py-3 text-sm text-danger">{error}</p>
+        <p role="alert" className="rounded-full border border-danger/35 px-4 py-3 text-sm text-danger">{error}</p>
       ) : lists === null ? (
         <p role="status" className="text-sm text-ink">Loading records…</p>
       ) : (

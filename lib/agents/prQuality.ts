@@ -73,7 +73,9 @@ export async function findConflicts({diff,saved,local}: {diff:string; saved:Deci
     const entry = saved.find(d => d.entry.id === item?.decisionId)?.entry;
     if (!entry || seen.has(entry.id)) throw new Error("Invalid decision check.");
     seen.add(entry.id);
-    return {decisionId:entry.id,title:entry.title,explanation:line(item.explanation)};
+    // The short form is only for display, so an unusable one is dropped.
+    const code = typeof item.code === "string" && item.code.trim() && item.code.length <= 160 ? {code:line(item.code)} : {};
+    return {decisionId:entry.id,title:entry.title,explanation:line(item.explanation),...code};
   });
 }
 
@@ -157,7 +159,7 @@ export async function reviewQuality(repo: string, config: {repo?:string; prNumbe
     phase(`Posting the quality review to PR #${number}`);
     await checkpoint();
     await prComment(number,comment,repo);
-    return {result:{summary,comment,head:start.head,provider,tests,
+    return {result:{...(start.title ? {title:start.title} : {}),summary,comment,head:start.head,provider,tests,
       ...(saved.length ? {decisionsChecked:saved.length,conflicts} : {}),
       ...(conflicts.length ? {heldSuggestions:[...suggestions,verification]} : {})},jira_ref:null,pr_ref:String(number)};
   } finally {

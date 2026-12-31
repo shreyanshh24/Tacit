@@ -29,7 +29,7 @@ export default function CitationText({
         type="button"
         onClick={() => { if (available) onOpen(source); }}
         disabled={!available}
-        className={`mx-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 align-baseline text-[12px] font-medium transition-colors ${
+        className={`mx-0.5 inline-flex items-center rounded-md px-1.5 py-0.5 align-baseline text-xs font-medium transition-colors ${
           available
             ? "cursor-pointer bg-accent-soft text-accent hover:bg-hover"
             : "cursor-default bg-surface text-ink"

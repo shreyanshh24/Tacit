@@ -1,5 +1,7 @@
 "use client";
 
+import Chevron from "./Chevron";
+import Prose from "./Prose";
 import { displayReader } from "@/lib/displayReader";
 import { useEffect, useRef } from "react";
 
@@ -50,13 +52,15 @@ export interface RunResult {
   testOutcomeProposed?: boolean;
   decisionsChecked?: number;
   heldSuggestions?: string[];
-  conflicts?: { decisionId?: number; title?: string; explanation?: string }[];
+  conflicts?: { decisionId?: number; title?: string; explanation?: string; code?: string }[];
+  title?: string;
 }
 
 export function readRunResult(value: unknown) {
   const read = displayReader();
   const r = read.record(value) ?? {};
   const result = {
+    title: read.text(r.title),
     summary: read.text(r.summary),
     comment: read.text(r.comment),
     verdict: read.text(r.verdict),
@@ -69,7 +73,7 @@ export function readRunResult(value: unknown) {
     decisionsChecked: read.count(r.decisionsChecked),
     heldSuggestions: read.strings(r.heldSuggestions),
     conflicts: r.conflicts == null ? undefined : read.rows(r.conflicts).map(c => ({
-      decisionId: read.count(c.decisionId), title: read.text(c.title), explanation: read.text(c.explanation),
+      decisionId: read.count(c.decisionId), title: read.text(c.title), explanation: read.text(c.explanation), code: read.text(c.code),
     })),
     findings: r.findings == null ? undefined : read.rows(r.findings).map(f => ({
       title: read.text(f.title), severity: read.text(f.severity),
@@ -99,7 +103,7 @@ export function Badge({
     gray: "bg-surface text-ink",
   };
   return (
-    <span className={`rounded px-1.5 py-0.5 text-[10px] ${map[tone]}`}>
+    <span className={`rounded px-1.5 py-0.5 text-xs ${map[tone]}`}>
       {children}
     </span>
   );
@@ -169,7 +173,7 @@ export function TestGrid({
 
   if (tests.length === 0) {
     return (
-      <div className="rounded-lg border border-line bg-inset p-6 text-center text-[13px] text-ink">
+      <div className="rounded-lg border border-line bg-inset p-6 text-center text-sm text-ink">
         {running ? (
           <span className="animate-pulse">
             The agent is reading the ticket and figuring out what to test…
@@ -184,7 +188,7 @@ export function TestGrid({
   return (
     <div>
       {warning}
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-full bg-success/12 px-2.5 py-1 font-medium text-success">
           ✓ {passed} passed
         </span>
@@ -236,11 +240,11 @@ function TestCard({ test }: { test: TestCase }) {
   const s = style[test.status];
   return (
     <div className={`flex gap-2.5 rounded-lg border p-3 ${s.box}`}>
-      <span className={`mt-0.5 text-[15px] leading-none ${s.label}`}>{s.icon}</span>
+      <span className={`mt-0.5 text-sm leading-none ${s.label}`}>{s.icon}</span>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-foreground">{test.name}</p>
+        <p className="text-sm font-medium text-foreground">{test.name}</p>
         {test.detail && (
-          <p className="mt-0.5 text-[12px] leading-snug text-ink">
+          <p className="mt-0.5 text-xs leading-snug text-ink">
             {test.detail}
           </p>
         )}
@@ -269,7 +273,7 @@ export function StepGrid({
 }) {
   if (steps.length === 0) {
     return (
-      <div className="rounded-lg border border-line bg-inset p-6 text-center text-[13px] text-ink">
+      <div className="rounded-lg border border-line bg-inset p-6 text-center text-sm text-ink">
         {running ? (
           <span className="animate-pulse">{emptyLabel ?? "Working…"}</span>
         ) : (
@@ -308,13 +312,13 @@ function StepCardView({ step }: { step: StepCard }) {
       : toneBox[step.tone ?? "gray"] ?? toneBox.gray;
   return (
     <div className={`flex gap-2.5 rounded-lg border p-3 ${box}`}>
-      <span className="mt-0.5 text-[15px] leading-none text-foreground">
+      <span className="mt-0.5 text-sm leading-none text-foreground">
         {icon[step.status]}
       </span>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-foreground">{step.label}</p>
+        <p className="text-sm font-medium text-foreground">{step.label}</p>
         {step.detail && (
-          <p className="mt-0.5 text-[12px] leading-snug text-ink">{step.detail}</p>
+          <p className="mt-0.5 text-xs leading-snug text-ink">{step.detail}</p>
         )}
       </div>
     </div>
@@ -332,7 +336,7 @@ export function LogTerminal({ log, live }: { log: string; live?: boolean }) {
   return (
     <div
       ref={ref}
-      className="max-h-[28rem] overflow-auto rounded-lg border border-line bg-inset p-3 font-mono text-[11.5px] leading-relaxed"
+      className="max-h-[28rem] overflow-auto rounded-lg border border-line bg-inset p-3 font-mono text-xs leading-relaxed"
     >
       {log.trim() === "" ? (
         <span className="text-muted">Waiting for the agent to start…</span>
@@ -364,7 +368,7 @@ function LogLine({ line }: { line: string }) {
 /** Render the structured result of a finished run (all three agent types). */
 function TestEvidence({ tests }: { tests: unknown }) {
   if (!tests) return null;
-  if (typeof tests === "string") return <p className="text-[12px] text-ink">{tests}</p>;
+  if (typeof tests === "string") return <p className="text-xs text-ink">{tests}</p>;
 
   // Saved run JSON can predate the current report format.
   const read = displayReader();
@@ -393,6 +397,20 @@ function TestEvidence({ tests }: { tests: unknown }) {
   );
 }
 
+/** One problem per line. The explanation opens underneath. */
+function Issue({ title, severity, open, children }: { title?: string; severity?: string; open: boolean; children: React.ReactNode }) {
+  return (
+    <details className="fold issue" open={open}>
+      <summary>
+        {severity && <Badge tone={sevTone(severity)}>{severity}</Badge>}
+        <span className="min-w-0 flex-1"><Prose>{title || "Issue"}</Prose></span>
+        <Chevron />
+      </summary>
+      <div className="space-y-2 pb-3 text-ink">{children}</div>
+    </details>
+  );
+}
+
 export function ResultView({
   res: raw,
   jira_ref,
@@ -413,34 +431,34 @@ export function ResultView({
           </Badge>
         )}
         {res.severity && (
-          <Badge tone={sevTone(res.severity)}>severity: {res.severity}</Badge>
+          <Badge tone={sevTone(res.severity)}>{res.severity === "none" ? "No issues" : `Highest severity: ${res.severity}`}</Badge>
         )}
         {jira_ref && (
-          <span className="text-[11px] text-info">→ posted to {jira_ref}</span>
+          <span className="text-xs text-muted">Posted to {jira_ref}</span>
         )}
         {pr_ref && (
-          <span className="text-[11px] text-info">
-            → commented on PR #{pr_ref}
-          </span>
+          <span className="text-xs text-muted">Commented on pull request {pr_ref}</span>
         )}
       </div>
 
       {res.incomplete && <p className="text-xs text-warning">Some result details are unavailable.</p>}
-      {res.summary && <p className="text-[13px] text-foreground">{res.summary}</p>}
+      {res.summary && <p className="text-foreground"><Prose>{res.summary}</Prose></p>}
       {res.conflicts && res.conflicts.length > 0 ? (
-        <section aria-label="Conflicts with project decisions" className="space-y-1.5 text-[12px] text-ink">
-          <h3 className="font-semibold text-danger">Conflicts with project decisions</h3>
-          <ul className="space-y-1.5">
+        <section aria-label="Conflicts with project decisions" className="text-ink">
+          <h3 className="mb-2 font-semibold text-danger">{res.conflicts.length === 1 ? "Goes against 1 decision" : `Goes against ${res.conflicts.length} decisions`}</h3>
+          <ul className="issues">
             {res.conflicts.map((c, i) => (
               <li key={i}>
-                <a className="text-accent underline" href={`/decisions?decision=${c.decisionId}`}>{c.title}</a>
-                {c.explanation ? <> — {c.explanation}</> : null}
+                <Issue open={res.conflicts!.length === 1} title={c.code || c.title}>
+                  {c.explanation && <p><Prose>{c.explanation}</Prose></p>}
+                  <p>Decision: <a className="text-accent underline" href={`/decisions?decision=${c.decisionId}`}>{c.title}</a></p>
+                </Issue>
               </li>
             ))}
           </ul>
           {res.heldSuggestions && res.heldSuggestions.length > 0 && (
-            <details>
-              <summary className="cursor-pointer text-muted hover:text-ink">Other suggestions, not posted</summary>
+            <details className="fold mt-3">
+              <summary>Other suggestions, not posted <Chevron /></summary>
               <ul className="mt-1 list-inside list-disc space-y-1">
                 {res.heldSuggestions.map((s, i) => <li key={i}>{s}</li>)}
               </ul>
@@ -448,23 +466,21 @@ export function ResultView({
           )}
         </section>
       ) : res.decisionsChecked ? (
-        <p className="text-[12px] text-muted">
+        <p className="text-xs text-muted">
           No conflicts found with {res.decisionsChecked} related decision{res.decisionsChecked === 1 ? "" : "s"}.
         </p>
       ) : null}
       <TestEvidence tests={res.tests} />
-      {res.error && <p className="text-[12px] text-danger">⚠ {res.error}</p>}
+      {res.error && <p className="text-xs text-danger">{res.error}</p>}
 
       {res.findings && res.findings.length > 0 && (
-        <ul className="space-y-1.5">
+        <ul className="issues" aria-label="Issues found">
           {res.findings.map((f, i) => (
-            <li key={i} className="text-[12px] text-ink">
-              <span className="text-danger">●</span> <b>{f.title}</b>
-              {f.severity ? <> <Badge tone={sevTone(f.severity)}>{f.severity}</Badge></> : null}
-              {f.location ? (
-                <span className="text-muted"> ({f.location})</span>
-              ) : null}
-              {f.detail ? <> — {f.detail}</> : null}
+            <li key={i}>
+              <Issue open={res.findings!.length === 1} title={f.title} severity={f.severity}>
+                {f.detail && <p><Prose>{f.detail}</Prose></p>}
+                {f.location && <p className="break-all font-mono text-xs text-muted">{f.location}</p>}
+              </Issue>
             </li>
           ))}
         </ul>
@@ -481,8 +497,8 @@ export function ResultView({
         </a>
       ) : null}
       {res.decisionsRecorded ? (
-        <p className="text-[12px] text-info">
-          🗂 Recorded {res.decisionsRecorded} decision
+        <p className="text-xs text-info">
+          Recorded {res.decisionsRecorded} decision
           {res.decisionsRecorded === 1 ? "" : "s"} to the project&apos;s Decisions log.
         </p>
       ) : null}
@@ -497,11 +513,11 @@ export function ResultView({
               <div className="flex items-center gap-2">
                 <Badge tone="blue">{u.ticketKey}</Badge>
                 {u.summary && (
-                  <span className="text-[12px] text-ink">{u.summary}</span>
+                  <span className="text-xs text-ink">{u.summary}</span>
                 )}
               </div>
               {u.comment && (
-                <pre className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-ink">
+                <pre className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-ink">
                   {u.comment}
                 </pre>
               )}
@@ -511,10 +527,8 @@ export function ResultView({
       )}
 
       {res.comment && !res.updates && (
-        <details className="text-[12px]">
-          <summary className="cursor-pointer text-muted hover:text-ink">
-            Posted comment
-          </summary>
+        <details className="fold text-xs">
+          <summary>Posted comment <Chevron /></summary>
           <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-inset p-3 leading-relaxed text-ink">
             {res.comment}
           </pre>

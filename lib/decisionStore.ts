@@ -74,7 +74,9 @@ function decisions({query,run}:ReturnType<typeof postgresDriver>,db?:Database){
       const rows=await query(sql(`
         SELECT d.*,COALESCE(v.version,1) AS version,v.previous_id AS replaces,
           successor.decision_id AS "supersededBy",v.changed_by AS "changedBy",m.name AS "changedByName",
-          v.changed_at AS "changedAt",v.reason AS "changeReason"
+          v.changed_at AS "changedAt",v.reason AS "changeReason",
+          (SELECT s.name FROM @.documents x JOIN @.members s ON s.id=x.member_id AND s.team_id=p.team_id
+            WHERE x.project_id=d.project_id AND x.id=d.source_document_id) AS "savedByName"
         FROM @.decisions d
         LEFT JOIN @.decision_versions v ON v.project_id=d.project_id AND v.decision_id=d.id
         LEFT JOIN @.decision_versions successor ON successor.project_id=d.project_id AND successor.previous_id=d.id
@@ -86,7 +88,7 @@ function decisions({query,run}:ReturnType<typeof postgresDriver>,db?:Database){
         version:id(r.version),replaces:r.replaces==null?null:id(r.replaces),
         supersededBy:r.supersededBy==null?null:id(r.supersededBy),
         changedBy:r.changedBy==null?null:id(r.changedBy),
-        changedByName:r.changedByName as string|null,changedAt:r.changedAt as string|null,changeReason:r.changeReason as string|null,
+        changedByName:r.changedByName as string|null,savedByName:r.savedByName as string|null,changedAt:r.changedAt as string|null,changeReason:r.changeReason as string|null,
       }));
     },
     async list(project:ProjectId){

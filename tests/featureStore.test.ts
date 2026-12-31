@@ -29,7 +29,9 @@ test("collaboration, review, sync and safe deletion work on both databases",asyn
       const project=await store.sample(team.id,me!.id,"Sample");
       assert.equal((await store.sample(team.id,me!.id,"Sample")).id,project.id);
       const session={teamId:team.id,memberId:me!.id,projectId:project.id};
-      const id=await store.log(session,{type:"memory"});
+      await store.log(session,{type:"memory",title:"a private question"});
+      assert.deepEqual(await store.feed(team.id),[]);
+      const id=await store.log(session,{type:"capture"});
       assert.equal(await store.access(other.id,id),false);
       assert.equal(await store.tags(team.id,id,"add",outsider!.id),null);
       await store.tags(team.id,id,"add",me!.id);

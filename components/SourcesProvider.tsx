@@ -77,8 +77,8 @@ export function SlideOver({ doc, onClose }: { doc: SourceDoc | null; onClose: ()
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();
         }}
-        className={`absolute right-0 top-0 h-full w-full max-w-md border-l border-line-strong bg-surface shadow-2xl transition-transform duration-300 ${
-          doc ? "translate-x-0" : "translate-x-full"
+        className={`absolute right-0 top-0 h-full w-full max-w-md border-l border-line-strong bg-surface transition-transform duration-300 ${
+          doc ? "translate-x-0 shadow-2xl" : "translate-x-full"
         }`}
       >
         {doc && (
@@ -86,11 +86,11 @@ export function SlideOver({ doc, onClose }: { doc: SourceDoc | null; onClose: ()
             <div className="flex items-start justify-between border-b border-line px-6 py-5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="break-all rounded bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+                  <span className="break-all rounded bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
                     {doc.source_id}
                   </span>
                   {doc.source && (
-                    <span className="rounded bg-surface px-2 py-0.5 text-[11px] text-ink">
+                    <span className="rounded bg-surface px-2 py-0.5 text-xs text-ink">
                       {doc.source}
                     </span>
                   )}
@@ -115,7 +115,7 @@ export function SlideOver({ doc, onClose }: { doc: SourceDoc | null; onClose: ()
                     href={doc.linked_jira_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex items-center gap-1 rounded-md bg-info/12 px-2 py-0.5 text-[11px] font-medium text-info hover:bg-info/12"
+                    className="mt-2 inline-flex items-center gap-1 rounded-md bg-info/12 px-2 py-0.5 text-xs font-medium text-info hover:bg-info/12"
                   >
                     View in Jira: {doc.linked_jira_key} ↗
                   </a>

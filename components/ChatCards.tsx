@@ -21,18 +21,18 @@ export function AssumptionCards({ items: raw }: { items: unknown }) {
       {items.map((a, i) => (
         <div key={i} className="rounded-xl border border-line bg-surface p-3">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-[13px] font-medium text-foreground">{a.text}</p>
+            <p className="text-sm font-medium text-foreground">{a.text}</p>
             <div className="flex shrink-0 gap-1">
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${riskColor[a.risk] ?? "bg-surface text-ink"}`}>
+              <span className={`rounded px-1.5 py-0.5 text-xs ${riskColor[a.risk] ?? "bg-surface text-ink"}`}>
                 {a.risk}
               </span>
-              <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink">
+              <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-ink">
                 {a.stated_or_implicit}
               </span>
             </div>
           </div>
           {a.why_load_bearing && (
-            <p className="mt-1.5 text-[12px] text-ink">
+            <p className="mt-1.5 text-xs text-ink">
               <span className="text-muted">If false: </span>
               {a.why_load_bearing}
             </p>
@@ -64,15 +64,15 @@ export function DecisionCards({ items: raw }: { items: unknown }) {
       {items.map((d, i) => (
         <div key={i} className="rounded-xl border border-line bg-surface p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold text-foreground">{d.title}</p>
+            <p className="text-sm font-semibold text-foreground">{d.title}</p>
             {d.outcome && (
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${outcomeColor[d.outcome] ?? "bg-surface text-ink"}`}>
+              <span className={`rounded px-1.5 py-0.5 text-xs ${outcomeColor[d.outcome] ?? "bg-surface text-ink"}`}>
                 {d.outcome}
               </span>
             )}
           </div>
-          {d.decision && <p className="mt-1 text-[12px] text-ink">{d.decision}</p>}
-          {d.reasoning && <p className="mt-1 text-[12px] text-muted">{d.reasoning}</p>}
+          {d.decision && <p className="mt-1 text-xs text-ink">{d.decision}</p>}
+          {d.reasoning && <p className="mt-1 text-xs text-muted">{d.reasoning}</p>}
           {typeof d.id === "number" && d.source_ids?.length ? (
             <div className="mt-3"><DecisionSources decisionId={d.id} sourceIds={d.source_ids} /></div>
           ) : null}

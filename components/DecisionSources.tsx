@@ -66,7 +66,7 @@ function SourceButtons({ decisionId, sourceIds, projectId }: {
           aria-busy={loading === ref}
           disabled={loading !== null}
           onClick={() => void open(ref)}
-          className="max-w-full break-all rounded bg-accent-soft px-1.5 py-0.5 text-left text-[11px] font-medium text-accent hover:bg-hover hover:underline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+          className="max-w-full break-all rounded bg-accent-soft px-1.5 py-0.5 text-left text-xs font-medium text-accent hover:bg-hover hover:underline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
         >
           {loading === ref ? "Opening source…" : ref}
         </button>
