@@ -239,6 +239,7 @@ export default function ChatPage() {
       const { conversationId } = await res.json();
       if (activeIdRef.current == null) {
         activeIdRef.current = conversationId;
+        window.history.replaceState(null, "", "/?conversation=" + conversationId);
         setActiveId(conversationId);
         loadConversations();
       } else {

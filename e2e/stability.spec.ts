@@ -164,6 +164,17 @@ test("new chat clears a saved answer link across reloads", async ({page})=>{
   await expect(page.getByText("Saved answer")).toHaveCount(0);
 });
 
+test("the first question in a new chat survives a reload", async ({page})=>{
+  await page.route("**/api/chat",route=>route.fulfill({json:{conversationId:1}}));
+  await page.goto("/");
+  await page.getByPlaceholder(/Ask about your project/).fill("hello");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved answer")).toBeVisible();
+  await expect(page).toHaveURL("/?conversation=1");
+  await page.reload();
+  await expect(page.getByText("Saved answer")).toBeVisible();
+});
+
 test("both inline citations reopen their own saved text after reload", async ({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Saved review"}).click();
