@@ -33,10 +33,10 @@ access to selected repositories. You can use different emails for the two servic
    or commit them. Losing the key requires reconnecting accounts. Use HTTPS
    outside localhost. Restart with `npm run dev -- --webpack --hostname 127.0.0.1 --port 3000`
    and open [Tacit](http://localhost:3000).
-4. Open a project and go to **Settings → GitHub repository**. Use **Manage
-   repository access** to install the app on selected repos. Return to Tacit,
-   choose **Connect GitHub**, authorize, and select **Save repository**.
-   Repeat selection in each project. Use **Refresh list** after installation changes.
+4. Open a project and go to **Settings → GitHub repository**. Choose **Connect
+   GitHub** and authorize. Use **Choose repositories** to pick what Tacit may read,
+   return to Tacit, select one and **Save repository**. Repeat the selection in each
+   project. Use **Refresh list** after changing repositories.
 
 ## PR Quality
 

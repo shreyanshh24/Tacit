@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "./SessionProvider";
 
 interface Connection {
   projectId: number;
@@ -34,13 +35,30 @@ export default function ProjectRepository({
   return <ConnectionSettings projectId={projectId} />;
 }
 
+function GitHubMark() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
+      <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.23 1.87.87 2.33.67.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
+    </svg>
+  );
+}
+
 function ConnectionSettings({ projectId }: { projectId: number }) {
+  const { admin, hosted } = useSession();
   const [data, setData] = useState<Connection>();
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
   const endpoint = "/api/github/connection";
+  const choosing = !!data?.login && data.repositories?.length === 0;
+  // They pick repositories in GitHub's own tab. Look again when they come back.
+  useEffect(() => {
+    if (!choosing) return;
+    const again = () => setAttempt((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [choosing]);
   useEffect(() => {
     const controller = new AbortController();
     fetch(endpoint, { signal: controller.signal, cache: "no-store" })
@@ -119,14 +137,12 @@ function ConnectionSettings({ projectId }: { projectId: number }) {
     <section className="mb-10 space-y-4 border-t border-line pt-5 text-sm text-ink">
       <h2 className="section-heading">GitHub repository</h2>
       <p className="text-muted">
-        All three agents and document sync use this project’s repository.
+        Connect GitHub so the agents can read this project’s code and pull requests. Nothing is posted to GitHub until you approve it.
       </p>
       {!data && !notice && <p>Checking GitHub connection…</p>}
       {data && !data.configured && (
-        <p>
-          GitHub App setup required. Follow{" "}
-          <code>docs/github-connection.md</code> to configure this server.
-        </p>
+        <p>Connecting GitHub is not switched on for this site yet.{" "}
+          {!hosted ? "Add the GitHub settings to .env.local and restart." : admin ? "Add the GitHub settings in Vercel and redeploy." : "Try again later."}</p>
       )}
       {data?.login && (
         <p>
@@ -161,29 +177,27 @@ function ConnectionSettings({ projectId }: { projectId: number }) {
         </div>
       )}
       {data?.repositories?.length === 0 && (
-        <p>
-          Install the GitHub App on the repositories you want to use, then
-          refresh.
-        </p>
+        <p>One more step: choose which repositories Tacit may read. Then come back to this page.</p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {data?.configured && (
           <button
-            className={button}
+            className={data.login ? button : "button-main inline-flex items-center gap-2"}
             disabled={busy}
             onClick={() => change("POST")}
           >
-            {data.login ? "Reconnect GitHub" : "Connect GitHub"}
+            {!data.login && <GitHubMark />}
+            {data.login ? "Reconnect GitHub" : busy ? "Opening GitHub…" : "Connect GitHub"}
           </button>
         )}
-        {data?.configured && data.installUrl && (
+        {data?.login && data.installUrl && (
           <a
-            className={button}
+            className={choosing ? "button-main" : button}
             target="_blank"
             rel="noreferrer"
             href={data.installUrl}
           >
-            Manage repository access ↗
+            {choosing ? "Choose repositories" : "Change repositories"} ↗
           </a>
         )}
         {data?.login && (
@@ -295,7 +309,7 @@ function LegacyRepository({ projectId }: { projectId: number }) {
         GitHub repository
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Project #{projectId} · Shared by all three agents and document sync.
+        Project #{projectId} · Shared by all the agents and document sync.
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p
