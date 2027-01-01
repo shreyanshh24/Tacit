@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { agentCode, agentColor } from "@/lib/agentColors";
-import { runsHosted } from "@/lib/hosted";
 import { demoVideo, maker } from "@/lib/site";
 import type { AgentType } from "./agentUi";
 import { QuestionForm } from "./AskAccess";
@@ -119,7 +118,6 @@ export default function Landing({ onSignIn, onGetAccess }: { onSignIn: () => voi
                   <div><dt>What it does</dt><dd>{agent.does}</dd></div>
                   <div><dt>What you get</dt><dd className="landing-output">{agent.example}</dd></div>
                 </dl>
-                <p className="landing-where">{runsHosted(agent.type) ? "Works on this site" : "Runs on your own computer for now"}</p>
               </article>
             ))}
           </div>

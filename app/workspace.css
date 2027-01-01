@@ -600,7 +600,7 @@ textarea.field { min-height: 6rem; }
 .landing-answer p + p { margin-top: .75rem; }
 .landing-answer .landing-source { color: var(--accent); font-size: .95rem; }
 .landing-agents { display: grid; grid-template-columns: 1fr 1fr; gap: 0 clamp(2rem, 6vw, 6rem); margin-top: 2.5rem; }
-.landing-agents article { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; padding-block: 1.5rem 2.75rem; border-top: 1px solid var(--line-strong); }
+.landing-agents article { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; padding-block: 1.5rem 2.75rem; border-top: 1px solid var(--line-strong); }
 .landing-agents h3 { display: flex; align-items: center; gap: .8rem; font-family: var(--font-marcellus), Georgia, serif; font-size: 1.85rem; line-height: 1.2; }
 .landing-job { margin-top: .3rem; color: var(--foreground); }
 .landing-agents dl { margin-top: 1.25rem; }
@@ -608,7 +608,6 @@ textarea.field { min-height: 6rem; }
 .landing-agents dt { color: var(--ink-muted); }
 .landing-agents dd { color: var(--ink); }
 .landing-agents .landing-output { color: var(--foreground); }
-.landing-where { margin-top: 1rem; color: var(--ink-muted); font-size: .95rem; }
 .landing-video { width: 100%; aspect-ratio: 16 / 9; max-height: 36rem; margin-top: 2.25rem; border: 1px solid var(--line-strong); border-radius: 1rem; background: var(--surface); }
 .landing-soon { display: grid; aspect-ratio: auto; min-height: 16rem; place-content: center; gap: .5rem; padding: 2rem; color: var(--ink); text-align: center; }
 .landing-about { display: flex; align-items: center; gap: clamp(1.5rem, 4vw, 3.5rem); }
