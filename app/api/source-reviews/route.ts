@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { projectId, memberId } = await getSession();
+  const { projectId, memberId } = await getSession({ sample: true });
   const lists = projectId === null
     ? { items: [], reviewedItems: [] }
     : await featureDb().list(projectId, memberId ?? undefined);

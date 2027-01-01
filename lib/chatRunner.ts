@@ -37,6 +37,8 @@ export async function startChatTurn(opts: {
   title?: string;
   jiraKey?: string | null;
   session: Session;
+  /** The shared sample. Chat answers, and saves nothing to the project. */
+  readOnly?: boolean;
 }): Promise<StartedTurn> {
   const db = liveDb();
   const { message, session } = opts;
@@ -56,7 +58,7 @@ export async function startChatTurn(opts: {
   const {conversationId,assistantMessageId}=await db.beginTurn(session,opts.conversationId,mode,message);
 
   // Generation continues regardless of the HTTP request.
-  const done = generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session, started, routed).catch(
+  const done = generate(assistantMessageId, mode, text, opts.title, opts.jiraKey, session, started, routed, !!opts.readOnly).catch(
     async (e) => {
       try {
         await db.update(project,assistantMessageId,{error:"\n\n⚠ "+friendlyError(e)});
@@ -77,7 +79,8 @@ async function generate(
   jiraKey: string | null | undefined,
   session: Session,
   started: number,
-  routed: number
+  routed: number,
+  readOnly: boolean
 ): Promise<void> {
   const db = liveDb();
 
@@ -86,7 +89,9 @@ async function generate(
   const budget = chatBudget(started);
   const prepare = (work: () => Promise<HandlerResult>) => budget ? budget.wait(work) : work();
   let result: HandlerResult;
-  switch (mode) {
+  if (readOnly && (mode === "capture" || mode === "assumptions")) result = { mode, staticText:
+    "This sample is shared, so nothing can be saved to it. Create your own project to capture decisions and check plans." };
+  else switch (mode) {
     case "memory":
       result = await prepare(() => runMemory(text, session));
       break;

@@ -75,7 +75,9 @@ const pending = new Map<string, Promise<unknown>>();
 
 /** Add discoveries and leave existing decision rows and their reviews intact. */
 export async function runExtractForProject(
-  projectId: number
+  projectId: number,
+  /** The shared sample brings its own answers, so making it needs no model. */
+  read: (doc: ExtractionDocument) => Promise<unknown> = doc => generateJSON(extractionPrompt(doc.content))
 ): Promise<{ decisions: number; failed: number; skipped: number }> {
   const project=requireProjectId(projectId);
   const store=decisionDb();
@@ -101,7 +103,7 @@ export async function runExtractForProject(
       let request = pending.get(key);
       if (!request) {
         calls++;
-        request = generateJSON(extractionPrompt(doc.content)).finally(() => pending.delete(key));
+        request = read(doc).finally(() => pending.delete(key));
         pending.set(key, request);
       }
       const extracted = parseExtractedDecision(await request);

@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { liveDb } from "./workspaceDb";
+import { accessDb, liveDb } from "./workspaceDb";
+import { mayOpen } from "./access";
+import { hosted } from "./hosted";
 
 export const SESSION_COOKIE = "tacit_session";
 
@@ -27,7 +29,26 @@ export const cookieOptions = {
   httpOnly: true, sameSite: "lax" as const, path: "/", secure: process.env.NODE_ENV === "production",
 };
 
-export async function getSession(): Promise<Session> {
+/**
+ * Who is asking, and which project they have open.
+ *
+ * On the public site the shared sample is read-only. A route sees it only by
+ * asking for it, so every route that changes something refuses it by default.
+ */
+export async function getSession({ sample = false } = {}): Promise<Session> {
+  const session = await verifiedSession();
+  if (!hosted() || !session.memberId || !session.projectId) return session;
+  const gate = await accessDb().gate(session.memberId, session.projectId);
+  return gate && mayOpen(gate) && (sample || !gate.sample) ? session : { ...session, projectId: null };
+}
+
+/** True while the shared sample is the open project. */
+export async function inSample(session: Session) {
+  return hosted() && !!session.memberId && !!session.projectId
+    && !!(await accessDb().gate(session.memberId, session.projectId))?.sample;
+}
+
+async function verifiedSession(): Promise<Session> {
   const raw = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!raw) return { ...EMPTY };
   if (await demoMode()) {
@@ -42,7 +63,7 @@ export async function signInGoogle(subject: string, email: string, name: string)
   const previous = store.get(SESSION_COOKIE)?.value;
   const token = newToken();
   const now = Date.now();
-  const lifetime = 7 * 24 * 3600;
+  const lifetime = 30 * 24 * 3600;
   await liveDb().login(subject,email,name,hashToken(previous ?? ""),hashToken(token),now,now+lifetime*1000);
   store.set(SESSION_COOKIE,token,{...cookieOptions,maxAge:lifetime});
 }
@@ -61,6 +82,8 @@ export async function writeSession(session: Session): Promise<void> {
 export async function clearSession(): Promise<void> {
   const store = await cookies();
   const raw = store.get(SESSION_COOKIE)?.value;
-  if (raw) await liveDb().revoke(hashToken(raw));
+  // This browser is signed out even when the database cannot be reached.
   store.delete(SESSION_COOKIE);
+  if (raw) await liveDb().revoke(hashToken(raw))
+    .catch(() => console.warn("[tacit] signed out here, but the saved session could not be removed"));
 }

@@ -71,21 +71,28 @@ const CATEGORY_STYLE: Record<string, string> = {
 };
 
 const PROMPT_IDEAS: { category: string; prompt: string }[] = [
-  { category: "Memory", prompt: "Why did we kill the App Marketplace?" },
-  { category: "Memory", prompt: "What caused the September sync outage and how do we prevent it?" },
-  { category: "Memory", prompt: "Why did we choose PostgreSQL over MongoDB?" },
-  { category: "Status", prompt: "What happened with the contacts & accounts work (CRM360-22)?" },
-  { category: "Status", prompt: "Do you think CRM360-24 (two-way email sync) is resolved?" },
-  { category: "Status", prompt: "What's blocking the deal pipeline feature right now?" },
-  { category: "Codebase", prompt: "How does multi-tenancy isolation work in CRM360?" },
-  { category: "Codebase", prompt: "What's the async job queue design and why was it added?" },
-  { category: "Codebase", prompt: "What's the design of the AI agent marketplace feature branch?" },
-  { category: "Foresight", prompt: "Run a pre-mortem: launch a self-serve AI Agent Marketplace where partners publish plugins on our public API, with no manual review." },
-  { category: "Foresight", prompt: "Pre-mortem: ship a CSV export that includes every field by default." },
-  { category: "Assumptions", prompt: "Surface the assumptions in: we'll add real-time collaborative record editing for all tenants by Q4." },
+  { category: "Memory", prompt: "Why did we choose our current database?" },
+  { category: "Memory", prompt: "What caused our last outage, and how do we prevent it?" },
+  { category: "Memory", prompt: "What did we decide not to build, and why?" },
+  { category: "Status", prompt: "What is blocked right now?" },
+  { category: "Foresight", prompt: "Run a pre-mortem: move our background jobs to a new queue next month." },
+  { category: "Assumptions", prompt: "Surface the assumptions in: we'll add real-time editing for everyone by Q4." },
   { category: "Decisions", prompt: "Show me the recorded decisions." },
-  { category: "Capture", prompt: "Capture: we're deferring Outlook email sync until IT approves the app registration. Owner: Deepa." },
+  { category: "Capture", prompt: "Capture: we're delaying single sign-on until the first customer asks for it. Owner: Asha." },
   { category: "General", prompt: "What can you do?" },
+];
+
+// The shared sample is about NimbusPay, a made-up payments company.
+const SAMPLE_SUGGESTIONS = [
+  { label: "Why was the Partner Portal cancelled?", prompt: "Why was the Partner Portal cancelled?" },
+  { label: "What caused the September outage?", prompt: "What caused the September 2024 payments outage?" },
+  { label: "How should a new integration work?", prompt: "How should a new integration call an outside service?" },
+];
+const SAMPLE_IDEAS: { category: string; prompt: string }[] = [
+  { category: "Memory", prompt: "Why did we pick Stripe over Razorpay?" },
+  { category: "Memory", prompt: "Who changed the on-call rotation, and why?" },
+  { category: "Foresight", prompt: "Run a pre-mortem: launch a Partner Marketplace with self-serve onboarding by Q1." },
+  { category: "Decisions", prompt: "Show me the recorded decisions." },
 ];
 
 function CategoryTag({ category }: { category: string }) {
@@ -101,6 +108,7 @@ function CategoryTag({ category }: { category: string }) {
 }
 
 export default function ChatPage() {
+  const { sample } = useSession();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -330,7 +338,7 @@ export default function ChatPage() {
               <h1 className="chat-question">What does your project remember?</h1>
               <p className="page-lede">Ask about decisions, incidents and history. Every answer links back to where it came from.</p>
               <div className="chat-suggestions">
-                {SUGGESTIONS.map((s) => (
+                {(sample ? SAMPLE_SUGGESTIONS : SUGGESTIONS).map((s) => (
                   <button
                     key={s.label}
                     onClick={() => send(s.prompt)}
@@ -341,9 +349,7 @@ export default function ChatPage() {
                   </button>
                 ))}
               </div>
-              <div className="mt-4">
-                <ConnectJira />
-              </div>
+              {!sample && <div className="mt-4"><ConnectJira /></div>}
             </div>
           ) : (
             messages.map((m, i) => (
@@ -369,7 +375,7 @@ export default function ChatPage() {
               </button>
             </div>
             <div className="space-y-1.5">
-              {PROMPT_IDEAS.map((p) => (
+              {(sample ? SAMPLE_IDEAS : PROMPT_IDEAS).map((p) => (
                 <button
                   key={p.prompt}
                   onClick={() => {
@@ -388,7 +394,7 @@ export default function ChatPage() {
 
         <div className="chat-compose-area">
           <div className="chat-modes">
-            {MODE_CHIPS.map((c) => (
+            {MODE_CHIPS.filter(c => !sample || c.label !== "Capture").map((c) => (
               <button
                 key={c.label}
                 onClick={() => setInput(c.starter)}

@@ -12,7 +12,7 @@ export const maxDuration = 300;
 
 /** List decisions extracted for the active project. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getSession({ sample: true });
   if (session.projectId === null) return NextResponse.json({ decisions: [] });
   const features=featureDb();
   const project=requireProjectId(session.projectId);

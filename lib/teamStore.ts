@@ -16,6 +16,9 @@ type Joined={status:"joined"|"pending";projectId:number;project:string};
 type Failure={error:string};
 
 const MAX_WAITING=10,MAX_INVITES=50;
+/** The owner counts too. */
+export const MAX_PEOPLE=10;
+const FULL={error:`A project can have ${MAX_PEOPLE} people. Remove someone first.`};
 
 function teams<A extends boolean>(run:Execute<A>,pg:boolean){
   const lock=pg?" FOR UPDATE":"";
@@ -48,6 +51,10 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
     }
     yield sql("DELETE FROM @.project_requests WHERE project_id=? AND account_id=?",project.id,person.memberId);
     if(person.email) yield sql("DELETE FROM @.project_invites WHERE project_id=? AND email=?",project.id,person.email.toLowerCase());
+  }
+  /** Call with the project locked, so two people cannot take the last place. */
+  function* full(project:number):Steps<boolean>{
+    return Number((yield* one<{n:unknown}>(sql("SELECT count(*) AS n FROM @.project_access WHERE project_id=?",project)))!.n)>=MAX_PEOPLE-1;
   }
   function* inside(project:number,person:Home):Steps<boolean>{
     return !!(yield* one(sql(`SELECT 1 FROM @.projects p JOIN @.members m ON ${OPENS}
@@ -96,6 +103,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
       const done={projectId:project.id,project:project.name};
       if(yield* inside(project.id,person)) return {status:"joined",...done};
       if(yield* one(sql("SELECT 1 FROM @.project_invites WHERE project_id=? AND email=?",project.id,(person.email??"").toLowerCase()))){
+        if(yield* full(project.id)) return FULL;
         yield* admit(project,person);
         return {status:"joined",...done};
       }
@@ -114,6 +122,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
       const found=yield* one<{id:number;team_id:number}>(sql("SELECT id,team_id FROM @.projects WHERE id=?"+lock,project));
       const email=(person.email??"").toLowerCase();
       if(!found || !(yield* one(sql("SELECT 1 FROM @.project_invites WHERE project_id=? AND email=?",project,email)))) return {error:"This invite is no longer open."};
+      if(accept && (yield* full(project))) return FULL;
       if(accept) yield* admit(found,person);
       else yield sql("DELETE FROM @.project_invites WHERE project_id=? AND email=?",project,email);
     })(),true),
@@ -143,6 +152,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
         if(yield* inside(project,known)) return {error:"They are already in this project."};
         // They already asked, so inviting them is the answer.
         if(yield* one(sql("SELECT 1 FROM @.project_requests WHERE project_id=? AND account_id=? AND status='pending'",project,person.id))){
+          if(yield* full(project)) return FULL;
           yield* admit(found,known);
           return {status:"joined"};
         }
@@ -161,6 +171,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
       const found=yield* owned(project,member);
       if(!found) return;
       if(!(yield* one(sql("SELECT 1 FROM @.project_requests WHERE project_id=? AND account_id=? AND status='pending'",project,asker)))) return {error:"This request is no longer open."};
+      if(accept && (yield* full(project))) return FULL;
       if(accept) yield* admit(found,(yield* home(asker))!);
       else yield sql("UPDATE @.project_requests SET status='declined' WHERE project_id=? AND account_id=?",project,asker);
       return {status:"done"};

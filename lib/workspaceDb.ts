@@ -2,6 +2,7 @@ import {databaseMode,usingPostgres,primaryRanking} from "./databaseMode";
 import {pinned,primaryPool} from "./postgresPrimary";
 import {sqliteFeatures,postgresFeatures} from "./featureStore";
 import {sqliteTeams,postgresTeams} from "./teamStore";
+import {postgresAccessRules} from "./accessStore";
 import {RetrievalPool} from "./retrievalPool";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
@@ -171,6 +172,13 @@ export function teamDb(){
     return postgresTeams(pool,pinned(pool));
   }
   return sqliteTeams(getDb());
+}
+
+// The public site's rules. A local installation has no such tables and never asks.
+export function accessDb(){
+  if(databaseMode()!=="hosted") throw new VerificationError("Only the public site has access rules");
+  const pool=primaryPool();
+  return postgresAccessRules(pool,pinned(pool));
 }
 
 let pool:RetrievalPool|undefined;

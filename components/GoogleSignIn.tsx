@@ -60,7 +60,9 @@ export default function GoogleSignIn() {
             body: JSON.stringify({ credential }),
           });
           if (!res.ok) throw new Error();
-          window.location.replace("/");
+          // From the public page, go on into the app.
+          const path = window.location.pathname;
+          window.location.replace(path === "/about" ? "/" : path);
         } catch {
           setError("Could not verify your Google account. Retry to start a new sign-in.");
           setChecking(false);

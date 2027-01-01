@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { useSession } from "./SessionProvider";
 import StoneSlot from "./StoneSlot";
 import { MAX_DRIFTS, pickRings, ringRadius, type RingDecision } from "@/lib/rings";
 import { headline } from "@/lib/agentRows";
@@ -22,6 +23,7 @@ export default function ConflictRings({ conflicts, changes, decisions, compared,
   waiting: { number: number; title: string }[]; onCheck: (pr: number) => void; working: boolean;
 }) {
   const router = useRouter();
+  const { sample } = useSession();
   const [picked, setPicked] = useState("");
   const [hovered, setHovered] = useState(-1);
   const current = conflicts.find(c => c.key === picked) ?? conflicts[0];
@@ -58,7 +60,7 @@ export default function ConflictRings({ conflicts, changes, decisions, compared,
             </div>
             <div className="grove-actions">
               <Link className="button-main" href={`/agents/${current.agentId}?runId=${current.runId}`}>Open the review</Link>
-              {current.repo && <a href={`https://github.com/${current.repo}/pull/${current.pr}`} target="_blank" rel="noreferrer">GitHub</a>}
+              {current.repo && !sample && <a href={`https://github.com/${current.repo}/pull/${current.pr}`} target="_blank" rel="noreferrer">GitHub</a>}
               <Link href={"/decisions?decision=" + current.decisionId}>See the decision</Link>
             </div>
           </>

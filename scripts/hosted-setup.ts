@@ -5,9 +5,13 @@ import {connectionString,databaseSsl,hosted,hostedDatabaseUrl} from "../lib/host
 
 const FILES=["core","full","queue","queue-controls","team"];
 const VECTOR=["vector","vector-sync"];
+// Added after the first release. Its file adds only what is missing, so older sites get it too.
+const ADDITIONS=["access"];
 const EXPECTED=["projects","documents","agent_jobs","agent_retries","project_access","project_invites","document_vectors"];
 
-/** Create Tacit's tables in an empty cloud database. Never changes existing ones. */
+const ADDED=["access_people","ai_daily","shared_sample","site_questions"];
+
+/** Create Tacit's tables in an empty cloud database, or add new ones. Never changes existing ones. */
 export async function setupHosted(db:Client,{vector=true}={}){
   await db.query("BEGIN");
   try{
@@ -17,11 +21,13 @@ export async function setupHosted(db:Client,{vector=true}={}){
       const have=new Set(rows.map(r=>r.tablename));
       const missing=EXPECTED.filter(t=>!have.has(t) && (vector || t!=="document_vectors"));
       if(missing.length) throw Error("The database is missing tables: "+missing.join(", "));
-      await db.query("ROLLBACK");
-      return "unchanged";
+      const added=ADDED.filter(t=>!have.has(t));
+      for(const name of ADDITIONS) await db.query(readFileSync(`scripts/postgres-${name}.sql`,"utf8"));
+      await db.query("COMMIT");
+      return added.length?"updated, added "+added.join(", "):"unchanged";
     }
     await db.query("SET LOCAL search_path TO public,pg_catalog");
-    for(const name of FILES) await db.query(readFileSync(`scripts/postgres-${name}.sql`,"utf8").replaceAll("tacit_core","tacit_full"));
+    for(const name of [...FILES,...ADDITIONS]) await db.query(readFileSync(`scripts/postgres-${name}.sql`,"utf8").replaceAll("tacit_core","tacit_full"));
     await db.query("SET LOCAL search_path TO tacit_full,public,pg_catalog");
     if(vector) for(const name of VECTOR) await db.query(readFileSync(`scripts/postgres-${name}.sql`,"utf8"));
     await db.query("COMMIT");

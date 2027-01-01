@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import {featureDb, teamDb} from "@/lib/workspaceDb";
-import { mayCreateProjects } from "@/lib/hosted";
+import {accessDb, featureDb, teamDb} from "@/lib/workspaceDb";
 import { getSession, writeSession } from "@/lib/session";
+import { accepted } from "@/lib/access";
+import { hosted } from "@/lib/hosted";
 import { loadSampleIntoProject } from "@/lib/ingest";
 
 export const runtime = "nodejs";
@@ -22,8 +23,15 @@ export async function POST() {
 
     const home = await teamDb().home(session.memberId);
     if (!home) throw new Error("Invalid membership");
-    if (!mayCreateProjects(home.email))
-      return NextResponse.json({ error: "Ask the owner of a project for its code, then join it." }, { status: 403 });
+    if (hosted()) {
+      // Everyone looks at the same read-only sample, so opening it costs nothing.
+      const gate = await accessDb().gate(home.memberId, null);
+      if (!gate || !accepted(gate.email, gate.status)) return NextResponse.json({ error: "Ask for access first." }, { status: 403 });
+      const sample = await accessDb().enterSample(home.memberId);
+      if (!sample) return NextResponse.json({ error: "The sample is not ready yet." }, { status: 404 });
+      await writeSession({ teamId: home.teamId, memberId: home.memberId, projectId: sample });
+      return NextResponse.json({ ok: true });
+    }
     const project=await featureDb().sample(home.teamId,home.memberId,SAMPLE_NAME);
     const result = await loadSampleIntoProject(project.id);
 

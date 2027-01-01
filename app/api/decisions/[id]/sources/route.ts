@@ -22,7 +22,7 @@ function sourcePaths(value: string | null): string[] {
 
 /** Match a saved citation within its decision's project and return only presentation fields. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { projectId } = await getSession();
+  const { projectId } = await getSession({ sample: true });
   const { id } = await params;
   const decisionId = Number(id);
   const ref = new URL(req.url).searchParams.get("ref");

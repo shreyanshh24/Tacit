@@ -4,6 +4,8 @@
 // A connection can be passed per-project; if omitted, it falls back to the
 // JIRA_* environment variables (useful for local/dev).
 
+import { hosted } from "./hosted";
+
 export interface JiraConnection {
   baseUrl: string;
   email: string;
@@ -34,7 +36,8 @@ export interface JiraIssueOption {
 }
 
 function resolveConn(conn?: ConnInput | null): JiraConnection {
-  const selected=conn??{baseUrl:process.env.JIRA_BASE_URL,email:process.env.JIRA_EMAIL,token:process.env.JIRA_API_TOKEN};
+  // On a public site the server's own login must never stand in for someone's project.
+  const selected=conn??(hosted()?{}:{baseUrl:process.env.JIRA_BASE_URL,email:process.env.JIRA_EMAIL,token:process.env.JIRA_API_TOKEN});
   return {
     baseUrl:(selected.baseUrl||"").replace(/\/$/,""),
     email:selected.email||"",

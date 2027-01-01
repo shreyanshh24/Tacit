@@ -23,16 +23,5 @@ export function connectionString(url:URL){
   return clean.toString();
 }
 
-/**
- * On a public site anyone with a Google account can sign in, so only listed
- * people can create projects. Everyone else needs a project owner to let them
- * in, and nothing calls a model before that.
- */
-export function mayCreateProjects(email:string|null|undefined){
-  if(!hosted()) return true;
-  const allowed=(process.env.TACIT_ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-  return !!email && allowed.includes(email.toLowerCase());
-}
-
 /** The agents that need no program installed next to the server. */
 export const runsHosted=(type:string)=>type==="pr_quality";

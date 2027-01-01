@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession } from "./SessionProvider";
 
 const groups = [
   {
@@ -23,12 +24,16 @@ const groups = [
   },
 ];
 
+/** The sample has nothing to connect, review or manage. */
+const SAMPLE_PAGES = ["/", "/decisions", "/agents"];
+
 export function TacitMark() {
   return <span aria-hidden="true" className="tacit-mark"><i /><i /><i /></span>;
 }
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { sample } = useSession();
 
   return (
     <aside className="workspace-sidebar">
@@ -41,7 +46,7 @@ export default function Sidebar() {
         {groups.map(({ label, links }) => (
           <div key={label} className="workspace-nav-group">
             <p className="workspace-nav-label">{label}</p>
-            {links.map(({ href, label, icon }) => {
+            {links.filter(link => !sample || SAMPLE_PAGES.includes(link.href)).map(({ href, label, icon }) => {
               const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
               return (
                 <Link key={href} href={href} aria-current={active ? "page" : undefined} className="workspace-nav-link">

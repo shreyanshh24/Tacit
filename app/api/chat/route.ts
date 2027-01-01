@@ -1,8 +1,9 @@
 import { NextResponse, after } from "next/server";
 import { hosted } from "@/lib/hosted";
-import { getSession } from "@/lib/session";
+import { getSession, inSample } from "@/lib/session";
 import { friendlyError } from "@/lib/llm";
 import { startChatTurn } from "@/lib/chatRunner";
+import { askingAs } from "@/lib/aiUsage";
 import { liveDb } from "@/lib/workspaceDb";
 
 export const runtime = "nodejs";
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
     if (!message.trim()) {
       return NextResponse.json({ error: "Empty message" }, { status: 400 });
     }
-    const session = await getSession();
+    const session = await getSession({ sample: true });
     if (session.projectId === null) {
       return NextResponse.json({ error: "No active project." }, { status: 400 });
     }
@@ -30,14 +31,16 @@ export async function POST(req: Request) {
         !(await liveDb().owns(session,conversationId)))) {
       return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
     }
-    const { done, ...started } = await startChatTurn({
+    const readOnly = await inSample(session);
+    const { done, ...started } = await askingAs(session, () => startChatTurn({
       conversationId,
       message,
       forcedMode: body?.mode,
       title: body?.title,
       jiraKey: body?.jiraKey ?? null,
       session,
-    });
+      readOnly,
+    }));
     // A hosted server may stop after responding, so ask it to wait for the answer.
     if (hosted()) after(() => done);
     return NextResponse.json(started);

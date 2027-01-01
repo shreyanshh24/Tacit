@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import AskAccess from "./AskAccess";
 import { useSession, type Project } from "./SessionProvider";
+
+const WISH = "tacit-wants-access";
+/** "Get access" means they want their own project, so that form opens first after Google. */
+export function rememberWish() { try { sessionStorage.setItem(WISH, "1"); } catch {} }
+function wished() { try { return sessionStorage.getItem(WISH) === "1"; } catch { return false; } }
 
 interface Inbox {
   invites: { projectId: number; project: string; from: string }[];
@@ -19,7 +25,8 @@ async function call(url: string, method: string, body?: unknown) {
 
 /** Everything a signed-in person can do before a project is open. */
 export default function OpenProject() {
-  const { member, setSession, refresh, mayCreate } = useSession();
+  const { member, setSession, refresh, hosted, access } = useSession();
+  const [sample, setSample] = useState(false);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [inbox, setInbox] = useState<Inbox>({ invites: [], requests: [] });
   const [way, setWay] = useState<"join" | "create" | null>(null);
@@ -30,6 +37,7 @@ export default function OpenProject() {
   const load = useCallback(async () => {
     const [mine, waiting] = await Promise.all([call("/api/projects", "GET"), call("/api/join", "GET")]);
     setProjects(mine.projects);
+    setSample(!!mine.sample);
     setInbox(waiting);
   }, []);
   const pending = inbox.requests.some(r => r.status === "pending");
@@ -43,7 +51,7 @@ export default function OpenProject() {
   }, [load, pending]);
 
   const leads = member?.job === "Project Manager" || member?.job === "Founder";
-  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads && mayCreate ? "create" : "join") : null);
+  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads || access === "pending" || wished() ? "create" : "join") : null);
 
   async function act(key: string, work: () => Promise<unknown>) {
     if (busy) return;
@@ -114,9 +122,9 @@ export default function OpenProject() {
       <section>
         <div role="group" aria-label="Start with" className="flex flex-wrap gap-2">
           <button type="button" className="choice" aria-pressed={shown === "join"} onClick={() => { setWay("join"); setText(""); setError(""); }}>Join a project</button>
-          {mayCreate && <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>}
+          <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>
         </div>
-        {shown && (
+        {shown === "create" && access !== "accepted" ? <div className="mt-5"><AskAccess /></div> : shown && (
           <form onSubmit={submit} className="mt-4">
             <label className="block text-xs text-muted">
               {shown === "join" ? "Project code, from the project's owner" : "Project name"}
@@ -131,10 +139,11 @@ export default function OpenProject() {
       </section>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
-      {mayCreate && <button className="text-xs text-muted underline" disabled={!!busy} onClick={() => act("sample", async () => {
+      {access === "accepted" && (!hosted || sample) && <button className={hosted ? "button-quiet" : "text-xs text-muted underline"} disabled={!!busy} onClick={() => act("sample", async () => {
         await call("/api/projects/sample", "POST");
         await refresh();
-      })}>{busy === "sample" ? "Loading the sample. This takes a minute…" : "Just looking? Load the NimbusPay sample"}</button>}
+      })}>{hosted ? busy === "sample" ? "Opening…" : "Look around the sample project"
+        : busy === "sample" ? "Loading the sample. This takes a minute…" : "Just looking? Load the NimbusPay sample"}</button>}
     </div>
   );
 }

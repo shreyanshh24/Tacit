@@ -1,4 +1,6 @@
+import {spendAi} from "@/lib/aiAllowance";
 import {getSession} from "@/lib/session";
+import {AiLimitError,REVIEW_COST} from "@/lib/access";
 import {usingPostgres} from "@/lib/databaseMode";
 import {primaryPool,pinned} from "@/lib/postgresPrimary";
 import {agentQueue} from "@/lib/agents/queue";
@@ -15,7 +17,7 @@ function queue(){
 }
 
 export async function GET(){
-  const {projectId}=await getSession();
+  const {projectId}=await getSession({ sample: true });
   if(!projectId) return error(403);
   if(!usingPostgres()) return Response.json({enabled:false});
   try{
@@ -27,7 +29,7 @@ export async function GET(){
 }
 
 export async function POST(req:Request){
-  const {projectId}=await getSession();
+  const session=await getSession(),{projectId}=session;
   if(!projectId) return error(403);
   if(!usingPostgres()) return error(409);
   if(req.headers.get("content-type")?.split(";")[0]!=="application/json") return error(400);
@@ -39,8 +41,9 @@ export async function POST(req:Request){
     }
     if(data.action!=="retry"||data.confirmed!==true) return error(400);
     const repo=await repositoryForProject(projectId);
+    await spendAi(session,REVIEW_COST);
     const runId=await queue().retry(projectId,data.runId,repo??null);
     if(runId) runHostedJobs();
     return runId?Response.json({runId}):error(409);
-  }catch{return error(503);}
+  }catch(e){return e instanceof AiLimitError?Response.json({error:e.message},{status:429}):error(503);}
 }

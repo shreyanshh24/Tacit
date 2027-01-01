@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "@/components/SessionProvider";
 import StoneSlot from "@/components/StoneSlot";
 import Chevron from "@/components/Chevron";
 import Prose from "@/components/Prose";
@@ -65,6 +66,7 @@ async function fetchDecisions(signal?: AbortSignal): Promise<Decision[]> {
 }
 
 export default function DecisionsPage() {
+  const { sample } = useSession();
   const [decisions, setDecisions] = useState<Decision[] | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,7 +176,7 @@ export default function DecisionsPage() {
         </p>
       </header>
 
-      <ScrumProposals reload={load} />
+      {!sample && <><ScrumProposals reload={load} />
       <TestOutcomes />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -188,7 +190,7 @@ export default function DecisionsPage() {
         <span className="text-xs text-muted">
           Reads new or updated sources. Existing decisions stay in the log.
         </span>
-      </div>
+      </div></>}
 
       {extractionSummary && <p role="status" className="mb-4 text-sm text-ink">{extractionSummary}</p>}
 
@@ -229,6 +231,7 @@ function DecisionEntry({ group, opened, all, reload, resolving, onResolve, onLoo
   group: DecisionGroup<Decision>; opened: ReadonlySet<number>; all: Decision[]; reload: () => Promise<void>;
   resolving: boolean; onResolve: Resolve; onLook: (id: number) => void;
 }) {
+  const { sample } = useSession();
   const { current: d, earlier } = group;
   // Null until someone clicks, so a link can open it.
   const [thread, setThread] = useState<boolean | null>(null);
@@ -251,7 +254,7 @@ function DecisionEntry({ group, opened, all, reload, resolving, onResolve, onLoo
         {by && <p className="mt-1 text-xs text-muted">{d.changedByName ? "Changed by" : d.savedByName ? "Saved by" : "Decided by"} {by}</p>}
         <DecisionAlerts d={d} resolving={resolving} onResolve={onResolve} />
         <DecisionMore d={d} open={opened.has(d.id)} />
-        <DecisionVersions threaded item={d} decisions={all} reload={reload} />
+        {!sample && <DecisionVersions threaded item={d} decisions={all} reload={reload} />}
 
         {earlier.length > 0 && (
           <div className="thread">

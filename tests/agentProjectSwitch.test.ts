@@ -23,6 +23,7 @@ test("project switches remount cached pages while same-project refreshes preserv
 });
 
 test("an unavailable agent redirects to the active project list without auto-starting", async t => {
+  t.mock.method(hooks, "useContext", () => ({ sample: false }));
   const effects: (() => void)[] = [];
   const replace = mock.fn();
   const nav = require.cache[require.resolve("next/navigation")]!;
@@ -42,6 +43,7 @@ test("an unavailable agent redirects to the active project list without auto-sta
 });
 
 test("a Scrum scan selects a new failed run even when it finishes before polling", async t => {
+  t.mock.method(hooks, "useContext", () => ({ sample: false }));
   const nav = require.cache[require.resolve("next/navigation")]!;
   nav.exports = { ...navigation, useParams: () => ({ id: "7" }), useRouter: () => ({}),
     useSearchParams: () => new URLSearchParams() };
@@ -83,6 +85,7 @@ test("new tester starts without demo values and cannot submit until configured",
 });
 
 test("PR Quality opens the details page without advertising an automatic run", t => {
+  t.mock.method(hooks, "useContext", () => ({ sample: false }));
   const nav = require.cache[require.resolve("next/navigation")]!;
   nav.exports = { ...navigation, useRouter: () => ({}) };
   t.after(() => { nav.exports = navigation; });
@@ -97,6 +100,7 @@ test("PR Quality opens the details page without advertising an automatic run", t
 });
 
 test("History follows the live PR Quality status for only the selected run", t => {
+  t.mock.method(hooks, "useContext", () => ({ sample: false }));
   const nav = require.cache[require.resolve("next/navigation")]!;
   nav.exports = { ...navigation, useParams: () => ({ id: "7" }), useRouter: () => ({}),
     useSearchParams: () => new URLSearchParams() };

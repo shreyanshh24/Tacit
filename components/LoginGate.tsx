@@ -1,26 +1,53 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Sidebar, { TacitMark } from "./Sidebar";
 import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
-import OpenProject from "./OpenProject";
+import Landing from "./Landing";
+import OpenProject, { rememberWish } from "./OpenProject";
 import ProfileForm from "./ProfileForm";
+import SignOut from "./SignOut";
 import ThemePicker from "./ThemePicker";
-import { useSession, Team, Member, Project } from "./SessionProvider";
+import { RETURNING, useSession, Team, Member, Project } from "./SessionProvider";
+
+/** Pages where everything changes the project. */
+const CLOSED = ["/jira", "/settings", "/needs-review", "/activity"];
+
+const never = () => () => {};
+function returning() { try { return localStorage.getItem(RETURNING) === "1"; } catch { return false; } }
 
 export default function LoginGate({ children }: { children: React.ReactNode }) {
-  const { loading, team, member, project, setSession, refresh, demo, logout } = useSession();
+  const { loading, team, member, project, setSession, refresh, demo, admin, waiting, sample } = useSession();
+  const [editing, setEditing] = useState(false);
+  const [signingIn, setSigningIn] = useState<"" | "sign-in" | "access">("");
+  const path = usePathname();
+  const router = useRouter();
+  const known = useSyncExternalStore(never, returning, () => true);
+  const publicPage = (path === "/" || path === "/about") && !signingIn;
+  const landing = <Landing onSignIn={() => setSigningIn("sign-in")} onGetAccess={() => { rememberWish(); setSigningIn("access"); }} />;
 
+  // Signed-in people can read the public page again at /about.
+  if (path === "/about" && publicPage) return landing;
   if (loading) {
+    // A new visitor can start reading while the server wakes up.
+    if (publicPage && !known) return landing;
     return <Splash label="Loading Tacit…" />;
   }
 
   if (!demo && (!team || !member)) {
+    if (publicPage) return landing;
+    const asking = signingIn === "access";
     return (
-      <AuthShell title="Sign in to Tacit" subtitle="Use your Google account to open your private workspace.">
+      <AuthShell title={asking ? "Get access to Tacit" : "Sign in to Tacit"} subtitle={asking
+        ? "Sign in with Google first. Then write a line about what you would use Tacit for."
+        : "Use your Google account to open your private workspace."}
+        onBack={signingIn ? () => setSigningIn("") : undefined}>
         <GoogleSignIn />
+        {!signingIn && <p className="mt-6 text-sm text-muted">New here? <Link className="underline" href="/about">See what Tacit does</Link></p>}
       </AuthShell>
     );
   }
@@ -54,7 +81,29 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     return (
       <AuthShell title="Welcome to Tacit" subtitle="Tell your team who you are. You can change this later.">
         <ProfileForm name={member.name} action="Continue" onSaved={refresh} />
-        <button className="mt-6 text-xs text-muted underline" onClick={logout}>Sign out</button>
+        <div className="mt-6"><SignOut className="text-xs text-muted underline" /></div>
+      </AuthShell>
+    );
+  }
+
+  // The admin page is about people, so it needs no project.
+  if (admin && path === "/admin") {
+    return (
+      <div className="admin-page">
+        <div className="mb-10 flex flex-wrap items-center justify-between gap-3">
+          <Link href="/" className="landing-brand"><TacitMark /><span>Tacit</span></Link>
+          <div className="flex items-center gap-4"><ThemePicker /><Link href="/" className="button-quiet">Open Tacit</Link></div>
+        </div>
+        {children}
+      </div>
+    );
+  }
+
+  if (!project && !demo && editing) {
+    return (
+      <AuthShell title="Your name and role" subtitle="Your team sees these. Your role is a label and does not change what you can open.">
+        <ProfileForm name={member.name} job={member.job} action="Save" onCancel={() => setEditing(false)}
+          onSaved={async () => { await refresh(); setEditing(false); }} />
       </AuthShell>
     );
   }
@@ -63,9 +112,12 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     return (
       <AuthShell title="Open a project" subtitle="A project holds what one team has decided. Join your team's, or start one and invite them.">
         <OpenProject key={member.id} />
-        <div className="mt-8 flex items-center justify-between gap-3 text-sm text-muted">
-          <span className="truncate">{member.email}</span>
-          <button className="shrink-0 underline" onClick={logout}>Sign out</button>
+        <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
+          <span className="basis-full truncate">{member.name}, {member.job} · {member.email}</span>
+          {admin && <Link className="underline" href="/admin">Who can use Tacit{waiting > 0 && ` (${waiting} waiting)`}</Link>}
+          <button className="underline" onClick={() => setEditing(true)}>Change name or role</button>
+          <Link className="underline" href="/about">About Tacit</Link>
+          <SignOut className="underline" />
         </div>
       </AuthShell>
     );
@@ -90,7 +142,14 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="flex-1 min-w-0">{children}</main>
+        {sample && (
+          <div className="sample-note">
+            <span>You are looking at a sample. NimbusPay is made up, and everyone sees the same project, so it cannot be changed.</span>
+            <button className="underline" onClick={async () => { await setSession({ projectId: null }); router.push("/"); }}>Create your own project</button>
+          </div>
+        )}
+        <main className="flex-1 min-w-0">{sample && CLOSED.some(page => path.startsWith(page))
+          ? <div className="page"><p>This page is empty in the sample. Open Chat, Decisions or Agents instead.</p></div> : children}</main>
       </div>
     </div>
   );

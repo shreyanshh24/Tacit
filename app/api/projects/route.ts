@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { workspaceDb, databaseError, teamDb } from "@/lib/workspaceDb";
-import { mayCreateProjects } from "@/lib/hosted";
+import { accessDb, workspaceDb, databaseError, teamDb } from "@/lib/workspaceDb";
 import { getSession } from "@/lib/session";
+import { accepted, isAdmin } from "@/lib/access";
+import { hosted } from "@/lib/hosted";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,13 @@ export async function GET() {
     // Your own projects, wherever you are now, then the ones you joined.
     const home = session.memberId ? await teamDb().home(session.memberId) : undefined;
     const own = await workspaceDb().projects(home?.teamId ?? session.teamId);
-    return NextResponse.json({ projects: home ? [...own, ...await teamDb().joined(home.memberId)] : own });
+    if (!home) return NextResponse.json({ projects: own });
+    const joined = await teamDb().joined(home.memberId);
+    if (!hosted()) return NextResponse.json({ projects: [...own, ...joined] });
+    // The sample has its own button. Someone without access keeps their projects, closed.
+    const [gate, sample] = await Promise.all([accessDb().gate(home.memberId, null), accessDb().sample()]);
+    return NextResponse.json({ sample: !!sample,
+      projects: [...(gate && accepted(gate.email, gate.status) ? own : []), ...joined.filter(p => p.id !== sample)] });
   } catch (error) { return databaseError(error); }
 }
 
@@ -34,8 +41,14 @@ export async function POST(req: Request) {
     // have someone else's project open.
     const home = await teamDb().home(session.memberId);
     if (!home) throw new Error("Invalid membership");
-    if (!mayCreateProjects(home.email))
-      return NextResponse.json({ error: "Ask the owner of a project for its code, then join it." }, { status: 403 });
+    if (hosted()) {
+      const gate = await accessDb().gate(home.memberId, null);
+      if (!gate || !accepted(gate.email, gate.status))
+        return NextResponse.json({ error: "Ask for access first. You can still join a project with its code." }, { status: 403 });
+      const { room, limit } = await accessDb().mayAddProject(gate.email, home.teamId);
+      if (!room && !isAdmin(gate.email))
+        return NextResponse.json({ error: `You can have ${limit} ${limit === 1 ? "project" : "projects"}. Delete one in its Settings to make room.` }, { status: 403 });
+    }
     const project = await workspaceDb().createProject(
       {teamId:home.teamId, memberId:home.memberId}, name.trim()
     );

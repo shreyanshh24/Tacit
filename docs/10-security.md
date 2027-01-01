@@ -17,8 +17,20 @@ separate sandbox, scoped credentials, and explicit approval for external writes.
 ## Hosted mode
 
 [Deploying on Vercel](deploy-vercel.md) turns off every agent that runs a local
-program. Only listed people can create projects, and no model is called for
-someone who has not been let into one.
+program. A project without its own Jira connection never uses the server's.
+
+`TACIT_ADMIN_EMAILS` names the admin. The admin page shows names, emails, reasons
+and counts. It never shows anyone's decisions or chats.
+
+`getSession()` decides which project is open, on every request:
+
+- A project opens only while its owner has access. Its members need no approval of
+  their own, but a removed person can open nothing.
+- The shared sample opens only for accepted people and is refused unless a route
+  passes `{ sample: true }`. Only reading and Chat do, and a test lists them.
+
+Every model call and pull request review first takes from that person's daily
+allowance, in one database step.
 
 ## Posting to GitHub and Jira
 
