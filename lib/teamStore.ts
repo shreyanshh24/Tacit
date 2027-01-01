@@ -11,7 +11,7 @@ export const postgresTeams=(pg:PgExecutor,tx?:Transaction)=>teams(asyncOperation
 export interface Person {id:number;name:string;email:string|null;job:string|null;owner:boolean;guest:boolean}
 export interface Invite {projectId:number;project:string;from:string}
 export interface JoinRequest {accountId:number;name:string;email:string|null;job:string|null;createdAt:string}
-type Home={memberId:number;teamId:number;name:string;email:string|null};
+type Home={memberId:number;teamId:number;name:string;email:string|null;job:string|null};
 type Joined={status:"joined"|"pending";projectId:number;project:string};
 type Failure={error:string};
 
@@ -25,9 +25,9 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
 
   /** The person behind any of their member rows. */
   function* home(member:number):Steps<Home|undefined>{
-    const row=yield* one<{id:number;team_id:number;name:string;email:string|null}>(sql(`SELECT m.id,m.team_id,m.name,m.email FROM @.members m
+    const row=yield* one<{id:number;team_id:number;name:string;email:string|null;job:string|null}>(sql(`SELECT m.id,m.team_id,m.name,m.email,${JOB} AS job FROM @.members m
       WHERE m.id=coalesce((SELECT account_id FROM @.guest_members WHERE member_id=?),?)`,member,member));
-    return row && {memberId:row.id,teamId:row.team_id,name:row.name,email:row.email};
+    return row && {memberId:row.id,teamId:row.team_id,name:row.name,email:row.email,job:row.job};
   }
   function* account(member:number):Steps<Home>{
     const person=yield* home(member);
@@ -38,7 +38,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
   function* owned(project:number,member:number):Steps<{id:number;team_id:number;name:string}|undefined>{
     return yield* one(sql("SELECT id,team_id,name FROM @.projects WHERE id=? AND owner_member_id=?"+lock,project,member));
   }
-  function* admit(project:{id:number;team_id:number},person:Home):Steps<void>{
+  function* admit(project:{id:number;team_id:number},person:Omit<Home,"job">):Steps<void>{
     if(person.teamId!==project.team_id){
       const known=yield* one<{member_id:number}>(sql("SELECT member_id FROM @.guest_members WHERE team_id=? AND account_id=?",project.team_id,person.memberId));
       let guest=known?.member_id;
@@ -56,7 +56,7 @@ function teams<A extends boolean>(run:Execute<A>,pg:boolean){
   function* full(project:number):Steps<boolean>{
     return Number((yield* one<{n:unknown}>(sql("SELECT count(*) AS n FROM @.project_access WHERE project_id=?",project)))!.n)>=MAX_PEOPLE-1;
   }
-  function* inside(project:number,person:Home):Steps<boolean>{
+  function* inside(project:number,person:Omit<Home,"job">):Steps<boolean>{
     return !!(yield* one(sql(`SELECT 1 FROM @.projects p JOIN @.members m ON ${OPENS}
       WHERE p.id=? AND (m.id=? OR m.id IN (SELECT member_id FROM @.guest_members WHERE account_id=?))`,project,person.memberId,person.memberId)));
   }

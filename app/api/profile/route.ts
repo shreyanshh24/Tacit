@@ -5,7 +5,7 @@ import {teamDb} from "@/lib/workspaceDb";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
-/** What people call you and what you do. Neither grants access to anything. */
+/** What people call you and what you do. Only a project manager can create projects. */
 export async function PUT(req:Request){
   const session=await signedIn();
   if(session instanceof Response) return session;

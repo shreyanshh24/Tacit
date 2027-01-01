@@ -38,6 +38,7 @@ export default function ProfileForm({ name: start, job: current, action, onSaved
             <button key={option} type="button" className="choice" aria-pressed={job === option} onClick={() => setJob(option)}>{option}</button>
           ))}
         </div>
+        <p className="mt-3 text-sm text-ink">Project managers create projects. Everyone else joins one.</p>
       </fieldset>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex gap-3">

@@ -3,7 +3,7 @@
 ## How people get in
 
 1. Sign in with Google. The first time, write your name and pick what you do.
-   The role is a label. It does not grant anything.
+   Only a **Project Manager** can create projects. Otherwise the role is a label.
 2. Create a project, or join one with a code such as `TACIT-7K4M-Q2WX`.
 3. The project's owner finds the code in Settings. Asking to join sends the
    owner a request. Nothing is visible until they accept.

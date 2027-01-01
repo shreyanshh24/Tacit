@@ -46,7 +46,7 @@ export default function AdminPage() {
   return (
     <div>
       <h1 className="archive-heading">Who can use Tacit</h1>
-      <p className="page-lede">Accept someone once, and they can create projects. Their teammates join with a project code and never need you.</p>
+      <p className="page-lede">Accept someone once. Project managers can then create projects, and their teammates join with a project code and never need you.</p>
       {data && !data.emails && <p className="mt-4 text-sm text-warning">Email alerts are off. Add RESEND_API_KEY in Vercel to get an email for each request and question.</p>}
       {note && <p role={note.bad ? "alert" : "status"} className={"mt-4 " + (note.bad ? "text-danger" : "text-ink")}>{note.text}</p>}
       {!data ? <p role="status" className="mt-8 text-muted">Loading…</p> : <>

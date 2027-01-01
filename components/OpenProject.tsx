@@ -2,12 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import AskAccess from "./AskAccess";
+import { createsProjects } from "@/lib/projectAccess";
 import { useSession, type Project } from "./SessionProvider";
-
-const WISH = "tacit-wants-access";
-/** "Get access" means they want their own project, so that form opens first after Google. */
-export function rememberWish() { try { sessionStorage.setItem(WISH, "1"); } catch {} }
-function wished() { try { return sessionStorage.getItem(WISH) === "1"; } catch { return false; } }
 
 interface Inbox {
   invites: { projectId: number; project: string; from: string }[];
@@ -50,8 +46,8 @@ export default function OpenProject() {
     return () => { live = false; clearInterval(timer); };
   }, [load, pending]);
 
-  const leads = member?.job === "Project Manager" || member?.job === "Founder";
-  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads || access === "pending" || wished() ? "create" : "join") : null);
+  const manager = createsProjects(member?.job);
+  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (manager ? "create" : "join") : null);
 
   async function act(key: string, work: () => Promise<unknown>) {
     if (busy) return;
@@ -122,7 +118,7 @@ export default function OpenProject() {
       <section>
         <div role="group" aria-label="Start with" className="flex flex-wrap gap-2">
           <button type="button" className="choice" aria-pressed={shown === "join"} onClick={() => { setWay("join"); setText(""); setError(""); }}>Join a project</button>
-          <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>
+          {manager && <button type="button" className="choice" aria-pressed={shown === "create"} onClick={() => { setWay("create"); setText(""); setError(""); }}>Create a project</button>}
         </div>
         {shown === "create" && access !== "accepted" ? <div className="mt-5"><AskAccess /></div> : shown && (
           <form onSubmit={submit} className="mt-4">
@@ -138,6 +134,7 @@ export default function OpenProject() {
         )}
       </section>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {!manager && projects !== null && <p className="text-sm text-ink">Only project managers can create projects. If that is you, use <b>Change name or role</b> below.</p>}
 
       {access === "accepted" && (!hosted || sample) && <button className={hosted ? "button-quiet" : "text-xs text-muted underline"} disabled={!!busy} onClick={() => act("sample", async () => {
         await call("/api/projects/sample", "POST");

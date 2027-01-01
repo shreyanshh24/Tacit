@@ -2,6 +2,7 @@
 
 import Chevron from "@/components/Chevron";
 import { useEffect, useState } from "react";
+import { createsProjects } from "@/lib/projectAccess";
 import { useSession } from "./SessionProvider";
 
 interface ProjectLite {
@@ -11,7 +12,8 @@ interface ProjectLite {
 }
 
 export default function ProjectSwitcher() {
-  const { project, setSession, demo, hosted, access } = useSession();
+  const { project, member, setSession, demo, hosted, access } = useSession();
+  const mayCreate = demo || (access === "accepted" && createsProjects(member?.job));
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [busy, setBusy] = useState(false);
@@ -149,7 +151,7 @@ export default function ProjectSwitcher() {
                     </button>
                   </div>
                 </form>
-              ) : access === "accepted" && (
+              ) : mayCreate && (
               <button
                 onClick={() => { setCreateError(""); setDraft(""); }}
                 disabled={busy}

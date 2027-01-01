@@ -38,6 +38,11 @@ test("a teammate signs in, asks to join, is let in and is removed again",async({
   await guest.getByRole("button",{name:"Designer"}).click();
   await guest.getByRole("button",{name:"Save"}).click();
   await expect(guest.getByText(/Asha R, Designer/)).toBeVisible();
+
+  // Only a project manager is offered a new project, and the server agrees.
+  await expect(guest.getByRole("button",{name:"Join a project"})).toBeVisible();
+  await expect(guest.getByRole("button",{name:"Create a project"})).toHaveCount(0);
+  expect((await guest.request.post("/api/projects",{data:{name:"Sneaky"}})).status()).toBe(403);
   await guest.getByLabel(/Project code/).fill("TACIT-2222-2222");
   await guest.getByRole("button",{name:"Ask to join"}).click();
   await expect(guest.getByText(/No project has that code/)).toBeVisible();
@@ -75,6 +80,7 @@ test("a teammate signs in, asks to join, is let in and is removed again",async({
   await expect(guest.getByText("Project code")).toHaveCount(0);
 
   // A project they start is theirs, not the owner's.
+  await guest.request.put("/api/profile",{data:{name:"Asha R",job:"Project Manager"}});
   const made=await guest.request.post("/api/projects",{data:{name:"Asha side project"}});
   expect(made.ok()).toBe(true);
   const names=async(page:typeof boss)=>(await (await page.request.get("/api/projects")).json()).projects.map((p:{name:string})=>p.name);
