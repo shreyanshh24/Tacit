@@ -106,7 +106,7 @@ test("a teammate signs in, asks to join, is let in and is removed again",async({
   await guest.unroute("**/api/session");
   await guest.getByRole("button",{name:"Sign out"}).click();
   // Signed out means back on the public page, with sign-in one click away.
-  await expect(guest.getByRole("heading",{name:/Know when code drifts/})).toBeVisible();
+  await expect(guest.getByRole("heading",{name:/Your team's memory/})).toBeVisible();
   await guest.getByRole("banner").getByRole("button",{name:"Sign in"}).click();
   await expect(guest.getByRole("heading",{name:"Sign in to Tacit"})).toBeVisible();
   const old=await browser.newContext({baseURL});

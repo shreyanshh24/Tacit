@@ -2,20 +2,41 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { agentCode, agentColor } from "@/lib/agentColors";
+import { runsHosted } from "@/lib/hosted";
 import { demoVideo, maker } from "@/lib/site";
-import { ringRadius } from "@/lib/rings";
+import type { AgentType } from "./agentUi";
 import { QuestionForm } from "./AskAccess";
 import { useSession } from "./SessionProvider";
 import { TacitMark } from "./Sidebar";
 import StoneSlot from "./StoneSlot";
 import ThemePicker from "./ThemePicker";
 
-const RINGS = 9;
-const DRIFT = [{ radius: ringRadius(6, RINGS), on: true }];
-const STEPS = [
-  { title: "Save the decision", text: "Bring in your Jira tickets, or tell Chat what the team agreed. Tacit keeps the decision, the reason and who made it." },
-  { title: "Ask about it later", text: "Ask why something was built the way it was. Every answer links to the ticket or note it came from." },
-  { title: "Check new code", text: "Tacit reads a pull request and compares it with what you decided. If the code goes the other way, it tells you which decision and why." },
+const CHAT = [
+  { title: "Ask what happened", text: "Who decided this, when, and why? It works the same for last week and last year." },
+  { title: "Find what changed", text: "See the decision you follow now, the one it replaced, and the reason for the change." },
+  { title: "Test a plan first", text: "Describe what you want to build. Tacit looks at your history and tells you how it could go wrong." },
+  { title: "Save a decision", text: "Tell Chat what the team just agreed. It keeps the reason and the people with it." },
+];
+
+/** In the order a ticket meets them. */
+const AGENTS: { type: AgentType; name: string; job: string; gets: string; does: string; example: string }[] = [
+  { type: "scrum", name: "Daily Scrum", job: "Keeps Jira up to date after every standup",
+    gets: "The notes or transcript of your standup.",
+    does: "Finds each ticket the team talked about, writes its progress update, and picks out any new decisions.",
+    example: "PAY-88: Retries are done. Waiting for the staging key from Priya." },
+  { type: "tester", name: "Ticket Tester", job: "Checks that a ticket really does what it says",
+    gets: "A Jira ticket and the branch with its code.",
+    does: "Reads what the ticket asks for, writes tests for it, runs them, and reports pass or fail.",
+    example: "PAY-91: 7 tests passed, 1 failed. A refund of zero is accepted." },
+  { type: "pr_quality", name: "PR Quality", job: "Reviews code against what your team decided",
+    gets: "A pull request on GitHub.",
+    does: "Reads the change, suggests improvements, and points out any saved decision the code goes against.",
+    example: "Pull request 214 goes against “All integrations use the async queue”." },
+  { type: "pr_security", name: "PR Security", job: "Looks for security problems before you merge",
+    gets: "A branch to watch, such as main.",
+    does: "Reviews new pull requests into that branch and lists each problem, how serious it is, and where it is.",
+    example: "High: orders.ts returns an order without checking who owns it." },
 ];
 
 /** The public page. Anyone can read it. Nothing on it opens a project. */
@@ -29,7 +50,9 @@ export default function Landing({ onSignIn, onGetAccess }: { onSignIn: () => voi
       <header className="landing-bar">
         <a href="#top" className="landing-brand"><TacitMark /><span>Tacit</span></a>
         <nav aria-label="Main" className="landing-nav">
-          <a href="#how">How it works</a>
+          <a href="#what">What is Tacit</a>
+          <a href="#chat">Chat</a>
+          <a href="#agents">Agents</a>
           <a href="#demo">Demo</a>
           <a href="#about">About</a>
           <a href="#contact">Contact</a>
@@ -44,40 +67,62 @@ export default function Landing({ onSignIn, onGetAccess }: { onSignIn: () => voi
       <main id="top">
         <section className="landing-hero">
           <div>
-            <h1>Know when code drifts from what your team decided</h1>
-            <p className="page-lede">Tacit remembers your team&apos;s decisions and the reasons behind them. Then it checks pull requests against them.</p>
+            <h1>Your team&apos;s memory, and four agents that use it</h1>
+            <p className="page-lede">Tacit keeps every decision your team saves, with the reason and the people behind it. Ask about any of them in Chat. The agents use the same memory to update Jira, test tickets and review code.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               {enter}
-              <a href="#how" className="button-quiet">See how it works</a>
+              <a href="#what" className="button-quiet">See what it does</a>
             </div>
           </div>
           <figure className="grove-figure">
-            <StoneSlot className="stone-landing" rings={RINGS} drifts={DRIFT}>
-              <span data-drift={0} className="ring-label" aria-hidden="true">Pull request 214</span>
-            </StoneSlot>
-            <figcaption>Each ring is a decision. The bright line is code leaving the one it should follow.</figcaption>
+            <StoneSlot className="stone-landing" />
+            <figcaption>Each ring is something a team decided. The newest is on the outside.</figcaption>
           </figure>
         </section>
 
-        <section className="landing-example" aria-label="Example of a conflict">
-          <p className="text-muted">An example from a made-up company</p>
-          <div className="landing-pair">
-            <div>
-              <h2>The team decided</h2>
-              <blockquote>No code may wait on an outside service in a critical path.</blockquote>
-            </div>
-            <div className="text-danger">
-              <h2>The new code</h2>
-              <blockquote>Checkout waits for the tax service to answer before it takes the payment.</blockquote>
-            </div>
+        <section id="what" className="landing-section landing-what">
+          <h2 className="archive-heading">What is Tacit?</h2>
+          <div>
+            <p>Teams decide things all day, in Jira tickets, meetings and pull requests. A year later nobody remembers why, and the person who knew may have left. So people ask the same questions, repeat old mistakes, and write code that goes against what was agreed.</p>
+            <p>Tacit is one place that remembers. It reads your Jira tickets and the notes you give it, and saves each decision with its reason, its people and a link to where it came from. Then your whole team can ask about it, and four agents can work from it.</p>
           </div>
         </section>
 
-        <section id="how" className="landing-section">
-          <h2 className="archive-heading">How it works</h2>
-          <ol className="landing-steps">
-            {STEPS.map(step => <li key={step.title}><h3 className="section-heading">{step.title}</h3><p>{step.text}</p></li>)}
-          </ol>
+        <section id="chat" className="landing-section landing-chat">
+          <div>
+            <h2 className="archive-heading">Chat: ask what happened, and why</h2>
+            <dl className="landing-list">
+              {CHAT.map(item => <div key={item.title}><dt>{item.title}</dt><dd>{item.text}</dd></div>)}
+            </dl>
+          </div>
+          <figure className="landing-talk">
+            <figcaption>An example from a made-up company</figcaption>
+            <p className="landing-question">Who decided to cancel the Partner Portal, and why?</p>
+            <div className="landing-answer">
+              <p>Raj, the VP of Product, made the call in May 2024, with Jane and Priya.</p>
+              <p>No partner had finished an integration in six months, and the portal had caused two outages. The team chose to bring partners on by hand instead.</p>
+              <p className="landing-source">Source: NIMBUSPAY-4412</p>
+            </div>
+          </figure>
+        </section>
+
+        <section id="agents" className="landing-section">
+          <h2 className="archive-heading">Four agents, from standup to merge</h2>
+          <p className="page-lede">Each one does a job your team repeats every day, and looks up your saved decisions while it works. You read the result first, and nothing goes to Jira or GitHub until you say so.</p>
+          <div className="landing-agents">
+            {AGENTS.map(agent => (
+              <article key={agent.name}>
+                <h3><span className="agent-badge" style={{ backgroundColor: agentColor(agent.type, {}) }} aria-hidden="true">{agentCode(agent.type)}</span>{agent.name}</h3>
+                <p className="landing-job">{agent.job}</p>
+                <dl>
+                  <div><dt>You give it</dt><dd>{agent.gets}</dd></div>
+                  <div><dt>What it does</dt><dd>{agent.does}</dd></div>
+                  <div><dt>What you get</dt><dd className="landing-output">{agent.example}</dd></div>
+                </dl>
+                <p className="landing-where">{runsHosted(agent.type) ? "Works on this site" : "Runs on your own computer for now"}</p>
+              </article>
+            ))}
+          </div>
         </section>
 
         <section id="demo" className="landing-section">
