@@ -119,7 +119,8 @@ export async function* streamText(prompt: string, systemInstruction?: string, ti
   assertKey();
   yield* retryGemini(timeoutMs, report, async function* (signal) {
     const chat = model.startChat({
-      systemInstruction,
+      // startChat sends this as it is, and Gemini refuses plain text here with a 400.
+      systemInstruction: systemInstruction ? { role: "system", parts: [{ text: systemInstruction }] } : undefined,
       generationConfig: { temperature: 0.3, topP: 0.95, topK: 40, maxOutputTokens: 2048 },
     });
     const result = await chat.sendMessageStream(prompt, { signal });

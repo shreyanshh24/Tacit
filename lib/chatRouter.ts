@@ -67,16 +67,25 @@ export function classifyTemporalIntent(message: string): TemporalIntent {
   return "unspecified";
 }
 
+const greeting = /^(?:(?:hi+|hey+|hello|yo|namaste|thanks?|thank you|ok(?:ay)?|cool|great|nice|bye|good (?:morning|afternoon|evening|night)|there|tacit|team|so much|very much|again)(?![\w'-])[\s,.!]*)+/i;
+const aboutTacit = /\b(?:what (?:can|do) you do|(?:who|how) are you|how do you work|how can you help|what is tacit|how does tacit work)\b/i;
+/** A greeting, or a question about Tacit itself. Anything after the greeting is a real message. */
+export function isChatter(message: string) {
+  const rest = message.trim().replace(greeting, "");
+  return !rest || aboutTacit.test(rest);
+}
+
 /** Classify ambiguous messages via a fast model. Defaults to memory. */
 export async function classify(message: string): Promise<ChatMode> {
   if (recall.test(message.trim()) && !otherIntent.test(message)) return "memory";
   const prompt = `You route messages for "Tacit", an organizational-memory assistant. Classify the user's message into exactly ONE mode:
-- "memory": a question about the company's past — decisions, history, incidents ("why did we…", "what happened with…", "who decided…").
+- "memory": any question about the team, its product, customers, rules, prices, tickets or plans, past or present ("why did we…", "how much is delivery for…", "is ABC-12 done?", "what is our refund policy?").
 - "foresight": the user describes or pastes a NEW proposal/plan/idea and wants risks / a pre-mortem before doing it.
 - "assumptions": the user wants the hidden or load-bearing assumptions in a plan surfaced.
 - "decisions": the user wants to browse the list of recorded decisions.
 - "capture": the user wants to SAVE/store a note, doc, or transcript into memory.
-- "smalltalk": greetings, "what can you do", or anything that doesn't fit above.
+- "smalltalk": only greetings, thanks, or questions about Tacit itself ("what can you do").
+If you are unsure, choose "memory".
 
 Message:
 """${message.slice(0, 2000)}"""
@@ -89,7 +98,8 @@ Return JSON only: {"mode":"<memory|foresight|assumptions|decisions|capture|small
       timeoutMs: 8_000,
     });
     const m = String(r?.mode || "").toLowerCase() as ChatMode;
-    return MODES.includes(m) ? m : "memory";
+    // A question sent to small talk never looks at the saved records, so only clear chatter goes there.
+    return MODES.includes(m) && (m !== "smalltalk" || isChatter(message)) ? m : "memory";
   } catch {
     return "memory";
   }
