@@ -147,7 +147,9 @@ export default function Landing({ onSignIn, onGetAccess }: { onSignIn: () => voi
             <div className="mt-7">{enter}</div>
           </div>
           <div id="contact">
-            <h2 className="section-heading mb-4">Just have a question?</h2>
+            <h2 className="section-heading">Just have a question?</h2>
+            <p className="mb-5 mt-2 text-ink">Write to me at <a className="break-words underline" href={"mailto:" + maker.email}>{maker.email}</a>, find
+              me on <a className="underline" href={maker.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</a>, or send it here.</p>
             <QuestionForm />
           </div>
         </section>
