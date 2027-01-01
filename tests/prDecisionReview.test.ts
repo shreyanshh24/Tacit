@@ -19,7 +19,7 @@ db.exec(`INSERT INTO projects(id,team_id,name) VALUES(1,1,'Shop'),(2,1,'Other');
     (54,2,'Foreign rule','retry in another project','[]');
   INSERT INTO decision_versions(project_id,previous_id,decision_id,version,changed_by,reason) VALUES(1,52,53,2,7,'charges');`);
 
-let title: string, ref: string, reply: Record<string, unknown>, conflicts: unknown, embedFails: boolean;
+let title: string, ref: string, reply: Record<string, unknown>, conflicts: unknown, rawCheck: unknown, embedFails: boolean;
 let sent: { diff: string; decisions?: { decisionId: number }[] }[], posts: string[];
 // Retries, paise and everything else are unrelated directions.
 mock.module("../lib/embeddings", { namedExports: { embed: async (text: string) => {
@@ -38,7 +38,7 @@ mock.module("../lib/gemini", { namedExports: {
   generateJSON: async (prompt: string) => {
     const data = JSON.parse(prompt);
     sent.push(data);
-    return data.decisions ? { conflicts } : reply;
+    return data.decisions ? (rawCheck === undefined ? { conflicts } : rawCheck) : reply;
   },
   friendlyGeminiError: () => "", streamText: async () => {},
 } });
@@ -48,7 +48,7 @@ beforeEach(() => {
   delete process.env.TACIT_PR_QUALITY_DECISIONS;
   title = "Handle flaky charges"; ref = "fix/charges"; embedFails = false; sent = []; posts = [];
   reply = { summary: "Adds retries.", suggestions: ["Name the limit."], verification: "Charge once." };
-  conflicts = [];
+  conflicts = []; rawCheck = undefined;
   configure({});
 });
 function configure(extra: object) {
@@ -115,6 +115,47 @@ test("missing conflicts, unknown IDs and repeats never publish", async () => {
     [{ decisionId: 50, explanation: "x" }, { decisionId: 50, explanation: "y" }], [{ decisionId: 50 }], [null]]) {
     conflicts = bad;
     assert.equal((await run()).status, "failed");
+  }
+  assert.deepEqual(posts, []);
+});
+
+test("a bare list from Gemini is read like a wrapped one", async () => {
+  rawCheck = [];
+  const clean = await run();
+  assert.equal(clean.status, "done", clean.log);
+  assert.deepEqual(clean.result.conflicts, []);
+  rawCheck = [{ decisionId: 50, explanation: "Retries in the client." }];
+  const found = await run();
+  assert.equal(found.status, "done", found.log);
+  assert.equal(found.result.conflicts[0].decisionId, 50);
+  assert.match(posts[1], /may conflict with a saved project decision/);
+});
+
+test("a decision ID written as text still matches its decision", async () => {
+  conflicts = [{ decisionId: "50", explanation: "Retries in the client." }];
+  const row = await run();
+  assert.equal(row.status, "done", row.log);
+  assert.equal(row.result.conflicts[0].decisionId, 50);
+});
+
+test("an unusable check says what was wrong without quoting the reply", async () => {
+  const secret = "PRIVATE-WORDING";
+  const good = { decisionId: 50, explanation: secret };
+  for (const [bad, reason] of [
+    [{ [secret]: [] }, /no list of conflicts/], [null, /no list of conflicts/], [secret, /no list of conflicts/],
+    [[good, good, good], /listed 3 conflicts for 2 decision\(s\)/],
+    [[{ explanation: secret }], /conflict 1 of 1 had no decision ID/],
+    [[{ decisionId: secret, explanation: secret }], /conflict 1 of 1 named a decision that was not sent/],
+    [[{ decisionId: 54, explanation: secret }], /named a decision that was not sent/],
+    [[good, { ...good, decisionId: "50" }], /conflict 2 of 2 repeated a decision/],
+    [[{ decisionId: 50, explanation: secret.repeat(60) }], /missing or overlong explanation/],
+  ] as [unknown, RegExp][]) {
+    rawCheck = bad;
+    const row = await run();
+    assert.equal(row.status, "failed");
+    assert.match(row.log, reason);
+    assert.match(row.result.error, reason);
+    assert.doesNotMatch(row.log + JSON.stringify(row.result), /PRIVATE-WORDING/);
   }
   assert.deepEqual(posts, []);
 });
