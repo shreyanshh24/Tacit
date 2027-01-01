@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDate } from "@/lib/dates";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useSession } from "./SessionProvider";
 
@@ -108,7 +109,7 @@ export function SlideOver({ doc, onClose }: { doc: SourceDoc | null; onClose: ()
                   <p className="mt-1 text-xs text-ink">Saved source for this answer</p>
                 )}
                 <p className="mt-1 text-xs text-muted">
-                  {doc.author} {doc.ts ? `· ${doc.ts}` : ""}
+                  {[doc.author, doc.ts && shortDate(doc.ts)].filter(Boolean).join(" · ")}
                 </p>
                 {doc.linked_jira_key && doc.linked_jira_url && (
                   <a

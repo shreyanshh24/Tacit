@@ -448,7 +448,7 @@ function MessageView({ msg, streaming }: { msg: Msg; streaming: boolean }) {
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-hover px-4 py-2.5 text-sm text-foreground">
+        <div className="max-w-[85%] rounded-2xl whitespace-pre-wrap break-words rounded-br-sm bg-hover px-4 py-2.5 text-sm text-foreground">
           {msg.content}
         </div>
       </div>

@@ -2,6 +2,7 @@
 // unified /api/chat router. Each returns a HandlerResult describing what to send
 // back to the client (a streamed LLM answer, structured cards, or static text).
 
+import { alreadySaved, noteTitle } from "./notes";
 import { search, formatChunks, type RetrievedDoc } from "./retrieval";
 import type { supersededSourceMap } from './currentDecisions';
 import type { CitationPair } from "./claimCitations";
@@ -291,7 +292,7 @@ export async function runDecisions(session: Session): Promise<HandlerResult> {
     cards: { type: "decisions", items },
     staticText: items.length
       ? `Here are the **${items.length}** decisions recorded for this project.`
-      : "No decisions have been extracted yet. Import Jira / capture docs, then run **Re-extract** in the Decisions view.",
+      : "No decisions have been extracted yet. Import Jira tickets or save a note, then press **Find new decisions** on the Decisions page.",
   };
 }
 
@@ -300,16 +301,17 @@ export async function saveCapture(content:string,session:Session,title?:string,j
   const project=requireProjectId(session.projectId);
   if(!session.memberId) throw Error("Sign in first.");
   const store=memoryDb();
-  const cleanTitle =
-    (title && String(title).trim()) ||
-    content.trim().split("\n")[0].slice(0, 80) ||
-    "Untitled context";
-
   const key = jiraKey ? String(jiraKey).trim().toUpperCase() : null;
+  // Sending the same note twice would otherwise give the same decision twice.
+  const old = key ? undefined : alreadySaved(await store.captures(project), content);
+  if (old?.source_id) return {sourceId:old.source_id,cleanTitle:old.title ?? noteTitle(content),key:old.linked_jira_key,
+    jiraUrl:old.linked_jira_url,content:old.content,author:old.author,ts:old.ts,repeated:true};
+  const cleanTitle = (title && String(title).trim()) || noteTitle(content), ts = new Date().toISOString();
+
   const jiraUrl = key ? jiraIssueUrl(key,await store.jiraBase(project)) : null;
   const embedding=encodeEmbedding(await embed(cleanTitle+"\n"+content));
   const sourceId=await store.capture(project,session.memberId,{
-    title:cleanTitle,content:content.trim(),key,url:jiraUrl,embedding,ts:new Date().toISOString().slice(0,10),
+    title:cleanTitle,content:content.trim(),key,url:jiraUrl,embedding,ts,
   });
 
   await logActivity({
@@ -319,16 +321,18 @@ export async function saveCapture(content:string,session:Session,title?:string,j
     ref: key ?? sourceId,
   });
 
-  return {sourceId,cleanTitle,key,jiraUrl};
+  return {sourceId,cleanTitle,key,jiraUrl,content:content.trim(),author:null,ts,repeated:false};
 }
 
 export async function runCapture(content:string,session:Session,title?:string,jiraKey?:string|null):Promise<HandlerResult>{
-  const {sourceId,cleanTitle,key}=await saveCapture(content,session,title,jiraKey);
+  const {sourceId,cleanTitle,key,jiraUrl,repeated,...note}=await saveCapture(content,session,title,jiraKey);
   return {
     mode: "capture",
-    staticText: `Captured **${cleanTitle}** into memory as \`${sourceId}\`${
-      key ? ` and linked it to \`${key}\`` : ""
-    }. It's now searchable.`,
+    // The note itself comes back, so anyone can see that all of it was kept.
+    sources: [{source_id:sourceId,title:cleanTitle,source:"upload",linked_jira_key:key,linked_jira_url:jiraUrl,...note,content:note.content ?? ""}],
+    staticText: repeated
+      ? `This is already saved as [${sourceId}], so nothing new was added.`
+      : `Saved your whole note as [${sourceId}]${key ? ` and linked it to ${key}` : ""}. Click it to read what was kept.\n\nIf it holds a decision, open **Decisions** and press **Find new decisions** to add it there.`,
   };
 }
 
