@@ -19,3 +19,11 @@ CREATE TABLE IF NOT EXISTS tacit_full.shared_sample (
   project_id bigint NOT NULL REFERENCES tacit_full.projects(id) ON DELETE CASCADE,
   ready integer NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tacit_full.site_questions (
+  ref text PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL,
+  message text NOT NULL,
+  created_at text NOT NULL,
+  answered_at text
+);

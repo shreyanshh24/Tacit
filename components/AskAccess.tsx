@@ -3,16 +3,8 @@
 import { useEffect, useState } from "react";
 import { useSession } from "./SessionProvider";
 
-async function ask(body: object) {
-  const response = await fetch("/api/access", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }).catch(() => null);
-  if (!response?.ok) throw new Error((await response?.json().catch(() => null))?.error || "Could not send your request. Try again.");
-}
-
-/** The request form. Signed-in people write only the reason, because Google already gave the rest. */
-export function AccessForm({ onSent }: { onSent: () => void }) {
-  const { member } = useSession();
+/** One small form: it sends its fields to `url`. */
+function SendForm({ url, button, children, onSent }: { url: string; button: string; children: React.ReactNode; onSent: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -20,28 +12,41 @@ export function AccessForm({ onSent }: { onSent: () => void }) {
     if (busy) return;
     setBusy(true);
     setError("");
-    try {
-      await ask(Object.fromEntries(new FormData(event.currentTarget)));
-      onSent();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    const response = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))),
+    }).catch(() => null);
+    if (response?.ok) onSent();
+    else setError((await response?.json().catch(() => null))?.error || "Could not send it. Try again.");
+    setBusy(false);
   }
   return (
     <form onSubmit={submit} className="space-y-4">
-      {!member && <>
-        <label className="block text-xs text-muted">Your name
-          <input name="name" required maxLength={80} autoComplete="name" className="field mt-1" />
-        </label>
-        <label className="block text-xs text-muted">Your Google email. You will sign in with it.
-          <input name="email" type="email" required maxLength={254} autoComplete="email" className="field mt-1" />
-        </label>
-      </>}
-      <label className="block text-xs text-muted">{member ? "What would you use Tacit for?" : "What would you use Tacit for, or what would you like to know?"}
-        <textarea name="reason" required maxLength={500} rows={3} className="field mt-1" />
-      </label>
-      <div hidden aria-hidden="true"><input name="website" tabIndex={-1} autoComplete="off" /></div>
-      <button className="button-main" disabled={busy}>{busy ? "Sending…" : "Ask for access"}</button>
+      {children}
+      <button className="button-main" disabled={busy}>{busy ? "Sending…" : button}</button>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </form>
+  );
+}
+
+/** For visitors who only want to know something. It needs no account. */
+export function QuestionForm() {
+  const { member } = useSession();
+  const [sent, setSent] = useState(false);
+  if (sent) return <p role="status" className="border-y border-line py-5 text-ink"><b className="text-foreground">Question sent.</b> I&apos;ll answer by email.</p>;
+  return (
+    <SendForm url="/api/questions" button="Send question" onSent={() => setSent(true)}>
+      <label className="block text-xs text-muted">Your name
+        <input key={member?.id} name="name" required maxLength={80} autoComplete="name" defaultValue={member?.name} className="field mt-1" />
+      </label>
+      <label className="block text-xs text-muted">Your email
+        <input key={member?.id} name="email" type="email" required maxLength={254} autoComplete="email" defaultValue={member?.email ?? ""} className="field mt-1" />
+      </label>
+      <label className="block text-xs text-muted">Your question
+        <textarea name="message" required maxLength={1000} rows={4} className="field mt-1" />
+      </label>
+      <div hidden aria-hidden="true"><input name="website" tabIndex={-1} autoComplete="off" /></div>
+    </SendForm>
   );
 }
 
@@ -69,7 +74,11 @@ export default function AskAccess() {
   return (
     <div>
       <p className="mb-4 text-sm text-ink">Tacit is open to a few teams for now, so new projects need an OK from the person who runs it. You are asked only once.</p>
-      <AccessForm onSent={() => void refresh()} />
+      <SendForm url="/api/access" button="Ask for access" onSent={() => void refresh()}>
+        <label className="block text-xs text-muted">What would you use Tacit for?
+          <textarea name="reason" required maxLength={500} rows={3} className="field mt-1" />
+        </label>
+      </SendForm>
     </div>
   );
 }

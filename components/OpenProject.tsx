@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import AskAccess from "./AskAccess";
 import { useSession, type Project } from "./SessionProvider";
 
+const WISH = "tacit-wants-access";
+/** "Get access" means they want their own project, so that form opens first after Google. */
+export function rememberWish() { try { sessionStorage.setItem(WISH, "1"); } catch {} }
+function wished() { try { return sessionStorage.getItem(WISH) === "1"; } catch { return false; } }
+
 interface Inbox {
   invites: { projectId: number; project: string; from: string }[];
   requests: { projectId: number; project: string; status: "pending" | "declined" }[];
@@ -46,7 +51,7 @@ export default function OpenProject() {
   }, [load, pending]);
 
   const leads = member?.job === "Project Manager" || member?.job === "Founder";
-  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads || access === "pending" ? "create" : "join") : null);
+  const shown = way ?? (projects?.length === 0 && !inbox.invites.length && !pending ? (leads || access === "pending" || wished() ? "create" : "join") : null);
 
   async function act(key: string, work: () => Promise<unknown>) {
     if (busy) return;

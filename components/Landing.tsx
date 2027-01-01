@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import Link from "next/link";
 import { demoVideo, maker } from "@/lib/site";
 import { ringRadius } from "@/lib/rings";
-import { AccessForm } from "./AskAccess";
+import { QuestionForm } from "./AskAccess";
+import { useSession } from "./SessionProvider";
 import { TacitMark } from "./Sidebar";
 import StoneSlot from "./StoneSlot";
 import ThemePicker from "./ThemePicker";
@@ -18,8 +19,11 @@ const STEPS = [
 ];
 
 /** The public page. Anyone can read it. Nothing on it opens a project. */
-export default function Landing({ onSignIn }: { onSignIn: () => void }) {
-  const [sent, setSent] = useState(false);
+export default function Landing({ onSignIn, onGetAccess }: { onSignIn: () => void; onGetAccess: () => void }) {
+  const { member } = useSession();
+  // Someone already signed in came back to read, so every way in leads to the app.
+  const enter = member ? <Link href="/" className="button-main">Open Tacit</Link>
+    : <button type="button" className="button-main" onClick={onGetAccess}>Get access</button>;
   return (
     <div className="landing">
       <header className="landing-bar">
@@ -28,11 +32,12 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
           <a href="#how">How it works</a>
           <a href="#demo">Demo</a>
           <a href="#about">About</a>
-          <a href="#access">Access and contact</a>
+          <a href="#contact">Contact</a>
         </nav>
         <div className="landing-tools">
           <ThemePicker />
-          <button type="button" className="button-quiet" onClick={onSignIn}>Sign in</button>
+          {member ? <Link href="/" className="button-quiet">Open Tacit</Link>
+            : <button type="button" className="button-quiet" onClick={onSignIn}>Sign in</button>}
         </div>
       </header>
 
@@ -42,7 +47,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
             <h1>Know when code drifts from what your team decided</h1>
             <p className="page-lede">Tacit remembers your team&apos;s decisions and the reasons behind them. Then it checks pull requests against them.</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href="#access" className="button-main">Get access</a>
+              {enter}
               <a href="#how" className="button-quiet">See how it works</a>
             </div>
           </div>
@@ -94,19 +99,19 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
 
         <section id="access" className="landing-section landing-access">
           <div>
-            <h2 className="archive-heading">Get access or say hello</h2>
-            <p className="page-lede">Tacit is open to a few teams for now. Tell me about yours, or ask me anything about it. I read every request myself.</p>
+            <h2 className="archive-heading">Get access</h2>
+            <p className="page-lede">Tacit is open to a few teams for now. Sign in with Google and write a line about what you would use it for. I read every request myself.</p>
+            <div className="mt-7">{enter}</div>
           </div>
-          {sent ? (
-            <div role="status" className="border-y border-line py-6">
-              <p className="section-heading">Request sent</p>
-              <p className="mt-2 text-ink">I&apos;ll write to you when it is accepted. Then sign in with the same Google email.</p>
-            </div>
-          ) : <AccessForm onSent={() => setSent(true)} />}
+          <div id="contact">
+            <h2 className="section-heading mb-4">Just have a question?</h2>
+            <QuestionForm />
+          </div>
         </section>
       </main>
 
-      <footer className="landing-foot"><span>Tacit</span><button type="button" className="underline" onClick={onSignIn}>Sign in</button></footer>
+      <footer className="landing-foot"><span>Tacit</span>{member ? <Link href="/" className="underline">Open Tacit</Link>
+        : <button type="button" className="underline" onClick={onSignIn}>Sign in</button>}</footer>
     </div>
   );
 }

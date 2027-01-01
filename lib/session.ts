@@ -63,7 +63,7 @@ export async function signInGoogle(subject: string, email: string, name: string)
   const previous = store.get(SESSION_COOKIE)?.value;
   const token = newToken();
   const now = Date.now();
-  const lifetime = 7 * 24 * 3600;
+  const lifetime = 30 * 24 * 3600;
   await liveDb().login(subject,email,name,hashToken(previous ?? ""),hashToken(token),now,now+lifetime*1000);
   store.set(SESSION_COOKIE,token,{...cookieOptions,maxAge:lifetime});
 }

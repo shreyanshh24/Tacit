@@ -119,18 +119,33 @@ test("only reading and Chat can reach the sample",()=>{
   assert.deepEqual(writes,["chat POST","conversations activeProject","session POST","session POST"]);
 });
 
-test("the admin email is plain text and needs both settings",async t=>{
+test("the admin email is plain text, and a failure never reaches the visitor",async t=>{
   hostedEnv(t,{RESEND_API_KEY:"",TACIT_ORIGIN:"https://tacit.example"});
-  const person={email:"a@example.com",name:"A <b>",reason:"<img src=x>"};
+  const from={kind:"access" as const,email:"a@example.com",name:"A <b>",text:"<img src=x>"};
   const calls:RequestInit[]=[];
   const send=(async(_:unknown,init:RequestInit)=>{calls.push(init);return new Response("{}");}) as typeof fetch;
-  assert.equal(await alertAdmin(person,send),false);
+  assert.equal(await alertAdmin(from,send),false);
   Object.assign(process.env,{RESEND_API_KEY:"key",TACIT_ADMIN_EMAILS:"boss@example.com,two@example.com"});
-  assert.equal(await alertAdmin(person,send),true);
-  const body=JSON.parse(String(calls[0].body));
-  assert.deepEqual([body.to,body.html],[["boss@example.com"],undefined]);
-  assert.match(body.text,/https:\/\/tacit\.example\/admin/);
-  await assert.rejects(alertAdmin(person,(async()=>new Response("",{status:422})) as typeof fetch),/422/);
+  assert.equal(await alertAdmin(from,send),true);
+  assert.equal(await alertAdmin({...from,kind:"question"},send),true);
+  const [access,question]=calls.map(c=>JSON.parse(String(c.body)));
+  assert.deepEqual([access.to,access.html,question.reply_to],[["boss@example.com"],undefined,"a@example.com"]);
+  assert.match(access.text,/https:\/\/tacit\.example\/admin/);
+  assert.match(question.subject,/asked a question/);
+  t.mock.method(console,"warn",()=>{});
+  assert.equal(await alertAdmin(from,(async()=>new Response("",{status:422})) as typeof fetch),false);
+  assert.equal(await alertAdmin(from,(async()=>{throw Error("offline");}) as typeof fetch),false);
+});
+
+test("a question waits for the admin and gives no access",()=>{
+  const {rules}=store();
+  assert.equal(rules.askQuestion("Other","other@example.com","Is it free?"),true);
+  rules.request("lead@example.com","Lead","Checkout");
+  assert.equal(rules.waiting(),2);
+  assert.equal(rules.gate(4,null)!.status,"none");
+  const [question]=rules.questions();
+  assert.equal(question.message,"Is it free?");
+  assert.deepEqual([rules.answered(question.id),rules.answered(question.id),rules.questions().length,rules.waiting()],[true,false,0,1]);
 });
 
 test("Chat still knows who asked after the response is sent",async()=>{

@@ -575,7 +575,7 @@ textarea.field { min-height: 6rem; }
 
 /* The public page. */
 .landing { padding-inline: clamp(1rem, 6vw, 6rem); overflow-x: clip; }
-.landing section[id] { scroll-margin-top: 1.5rem; }
+.landing [id] { scroll-margin-top: 1.5rem; }
 .landing-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 2rem; padding-block: 1.25rem; }
 .landing-brand { display: flex; align-items: center; gap: .7rem; font-family: var(--font-marcellus), Georgia, serif; font-size: 1.55rem; }
 .landing-nav { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; margin-left: auto; }
@@ -600,7 +600,7 @@ textarea.field { min-height: 6rem; }
 .landing-about { display: flex; align-items: center; gap: clamp(1.5rem, 4vw, 3.5rem); }
 .landing-about img, .landing-initials { width: 11rem; height: 11rem; flex-shrink: 0; border-radius: 50%; object-fit: cover; }
 .landing-initials { display: grid; place-items: center; border: 1px solid var(--line-strong); color: var(--ink); font-family: var(--font-marcellus), Georgia, serif; font-size: 3.25rem; }
-.landing-access { display: grid; grid-template-columns: 1fr minmax(0, 27rem); align-items: start; gap: 2rem 4rem; }
+.landing-access { display: grid; grid-template-columns: 1fr minmax(0, 27rem); align-items: start; gap: 3.5rem 4rem; }
 .landing-foot { display: flex; justify-content: space-between; margin-top: 6rem; padding-block: 1.75rem; border-top: 1px solid var(--line); color: var(--ink-muted); }
 .admin-page { min-height: 100dvh; padding: 1.5rem max(clamp(1rem, 4vw, 2.75rem), 50vw - 29rem) 5rem; background: var(--background); }
 .sample-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1.5rem; padding: .6rem clamp(1rem, 3vw, 2.75rem); border-bottom: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--foreground); }

@@ -10,6 +10,8 @@ export type AccessStatus="none"|"pending"|"accepted"|"declined"|"removed";
 export interface Gate {accountId:number;email:string;status:AccessStatus;sample:boolean;owner:string;ownerStatus:AccessStatus}
 export interface AccessPerson {email:string;name:string;reason:string;status:Exclude<AccessStatus,"none">;projectLimit:number;createdAt:string;projects:number;aiToday:number;signedIn:boolean}
 
+export interface SiteQuestion {id:string;name:string;email:string;message:string;createdAt:string}
+
 export const PROJECT_LIMIT=3;
 const MAX_PENDING=500;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -53,9 +55,25 @@ export function rules<A extends boolean>(run:Execute<A>){
       return found.map(p=>({email:p.email,name:p.name,reason:p.reason,status:p.status,projectLimit:Number(p.project_limit),
         createdAt:p.created_at,projects:Number(p.projects),aiToday:Number(p.used),signedIn:Number(p.signed)>0}));
     })()),
+    /** Everything the admin has not answered yet. */
     waiting:()=>run((function*():Steps<number>{
-      return Number((yield* one<{n:unknown}>(sql("SELECT count(*) AS n FROM @.access_people WHERE status='pending'")))!.n);
+      return Number((yield* one<{n:unknown}>(sql(`SELECT (SELECT count(*) FROM @.access_people WHERE status='pending')
+        +(SELECT count(*) FROM @.site_questions WHERE answered_at IS NULL) AS n`)))!.n);
     })()),
+    askQuestion:(name:string,email:string,message:string)=>run((function*():Steps<boolean>{
+      const open=(yield* one<{n:unknown}>(sql("SELECT count(*) AS n FROM @.site_questions WHERE answered_at IS NULL")))!;
+      if(Number(open.n)>=MAX_PENDING) return false;
+      yield sql("INSERT INTO @.site_questions(ref,name,email,message,created_at) VALUES(?,?,?,?,?)",crypto.randomUUID(),name,email,message,timestamp());
+      return true;
+    })(),true),
+    questions:()=>run((function*():Steps<SiteQuestion[]>{
+      const found=yield* rows<{ref:string;name:string;email:string;message:string;created_at:string}>(sql(
+        "SELECT ref,name,email,message,created_at FROM @.site_questions WHERE answered_at IS NULL ORDER BY created_at DESC,ref"));
+      return found.map(({ref,created_at,...q})=>({...q,id:ref,createdAt:created_at}));
+    })()),
+    answered:(question:string)=>run((function*():Steps<boolean>{
+      return !!(yield* one(sql("UPDATE @.site_questions SET answered_at=? WHERE ref=? AND answered_at IS NULL RETURNING ref",timestamp(),question)));
+    })(),true),
     decide:(email:string,status:"accepted"|"declined"|"removed")=>run((function*():Steps<boolean>{
       return !!(yield* one(sql("UPDATE @.access_people SET status=?,decided_at=? WHERE email=? RETURNING email",status,timestamp(),email)));
     })(),true),

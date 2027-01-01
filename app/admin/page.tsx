@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/components/SessionProvider";
 import { ago } from "@/lib/dates";
-import type { AccessPerson } from "@/lib/accessStore";
+import type { AccessPerson, SiteQuestion } from "@/lib/accessStore";
 
-interface Data { people: AccessPerson[]; aiLimit: number; emails: boolean }
+interface Data { people: AccessPerson[]; questions: SiteQuestion[]; aiLimit: number; emails: boolean }
 
 export default function AdminPage() {
   const { admin, refresh } = useSession();
@@ -47,7 +47,7 @@ export default function AdminPage() {
     <div>
       <h1 className="archive-heading">Who can use Tacit</h1>
       <p className="page-lede">Accept someone once, and they can create projects. Their teammates join with a project code and never need you.</p>
-      {data && !data.emails && <p className="mt-4 text-sm text-warning">Email alerts are off. Add RESEND_API_KEY in Vercel to get an email for each request.</p>}
+      {data && !data.emails && <p className="mt-4 text-sm text-warning">Email alerts are off. Add RESEND_API_KEY in Vercel to get an email for each request and question.</p>}
       {note && <p role={note.bad ? "alert" : "status"} className={"mt-4 " + (note.bad ? "text-danger" : "text-ink")}>{note.text}</p>}
       {!data ? <p role="status" className="mt-8 text-muted">Loading…</p> : <>
         <section className="mt-10" aria-label="Waiting for you">
@@ -58,7 +58,7 @@ export default function AdminPage() {
               <div className="min-w-0 flex-1 basis-72">
                 <h3 className="break-words text-foreground"><b>{p.name}</b> <span className="text-sm text-muted">{p.email}</span></h3>
                 <p className="mt-1 break-words text-ink">{p.reason}</p>
-                <p className="mt-1 text-xs text-muted">Asked {ago(p.createdAt)}{p.signedIn ? ". Google has confirmed this email." : ". Has not signed in yet, so the name and email are not confirmed."}</p>
+                <p className="mt-1 text-xs text-muted">Asked {ago(p.createdAt)}{p.signedIn ? ". Google has confirmed this email." : "."}</p>
               </div>
               <div className="flex gap-3">
                 <button className="button-main" disabled={busy} onClick={() => send({ action: "accept", email: p.email }, `${p.name} can use Tacit now. Tell them with “Email them” below.`)}>Accept</button>
@@ -67,6 +67,23 @@ export default function AdminPage() {
             </article>
           ))}</div>}
         </section>
+
+        {data.questions.length > 0 && <section className="mt-12" aria-label="Questions">
+          <h2 className="section-heading">Questions ({data.questions.length})</h2>
+          <div className="ledger">{data.questions.map(q => (
+            <article key={q.id} className="ledger-row flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 basis-72">
+                <h3 className="break-words text-foreground"><b>{q.name}</b> <span className="text-sm text-muted">{q.email}</span></h3>
+                <p className="mt-1 break-words text-ink">{q.message}</p>
+                <p className="mt-1 text-xs text-muted">Sent {ago(q.createdAt)}</p>
+              </div>
+              <div className="flex gap-3">
+                <a className="button-quiet" href={mail(q.email, "Your question about Tacit", `Hi ${q.name},\n\n\n\nYou asked:\n${q.message}`)}>Reply</a>
+                <button className="button-quiet" disabled={busy} onClick={() => send({ action: "answered", id: q.id }, `${q.name}'s question is done.`)}>Mark as done</button>
+              </div>
+            </article>
+          ))}</div>
+        </section>}
 
         <section className="mt-12" aria-label="Has access">
           <h2 className="section-heading">Has access ({inside.length})</h2>
@@ -118,8 +135,7 @@ export default function AdminPage() {
 }
 
 /** Opens the admin's own mail app with the message written, so no email domain is needed. */
-function welcome(p: AccessPerson) {
-  const link = typeof window === "undefined" ? "" : window.location.origin;
-  return `mailto:${encodeURIComponent(p.email)}?subject=${encodeURIComponent("You're in: Tacit")}&body=${encodeURIComponent(
-    `Hi ${p.name},\n\nYou can use Tacit now. Sign in with this Google email:\n${link}\n\nYou can look around the sample project first, or create your own.\n\nReply here if anything is confusing or broken.`)}`;
-}
+const mail = (to: string, subject: string, body: string) =>
+  `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const welcome = (p: AccessPerson) => mail(p.email, "You're in: Tacit",
+  `Hi ${p.name},\n\nYou can use Tacit now. Open it here with this Google email:\n${window.location.origin}/app\n\nYou can look around the sample project first, or create your own.\n\nReply here if anything is confusing or broken.`);

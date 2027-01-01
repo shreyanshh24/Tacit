@@ -19,13 +19,15 @@ const notFound=()=>refuse("Not found.",404);
 /** Who asked and who has access. It holds counts only, never anyone's decisions or chats. */
 export async function GET(){
   if(!await admin()) return notFound();
-  return reply({people:await accessDb().people(),aiLimit:dailyAiLimit(),emails:!!process.env.RESEND_API_KEY});
+  const [people,questions]=await Promise.all([accessDb().people(),accessDb().questions()]);
+  return reply({people,questions,aiLimit:dailyAiLimit(),emails:!!process.env.RESEND_API_KEY});
 }
 
 export async function POST(req:Request){
   if(!await admin()) return notFound();
   const body=(await req.json().catch(()=>null))??{};
   const email=readEmail(body.email),store=accessDb();
+  if(body.action==="answered") return typeof body.id==="string" && await store.answered(body.id)?reply({ok:true}):refuse("That question no longer exists.",404);
   if(!email) return refuse("Enter a full email address.");
   if(isAdmin(email)) return refuse("The admin always has access.");
   if(body.action==="add"){ await store.add(email); return reply({ok:true}); }

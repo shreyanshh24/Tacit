@@ -8,7 +8,7 @@ import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
 import Landing from "./Landing";
-import OpenProject from "./OpenProject";
+import OpenProject, { rememberWish } from "./OpenProject";
 import ProfileForm from "./ProfileForm";
 import SignOut from "./SignOut";
 import ThemePicker from "./ThemePicker";
@@ -23,24 +23,31 @@ function returning() { try { return localStorage.getItem(RETURNING) === "1"; } c
 export default function LoginGate({ children }: { children: React.ReactNode }) {
   const { loading, team, member, project, setSession, refresh, demo, admin, waiting, sample } = useSession();
   const [editing, setEditing] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState<"" | "sign-in" | "access">("");
   const path = usePathname();
   const router = useRouter();
   const known = useSyncExternalStore(never, returning, () => true);
-  const publicPage = path === "/" && !signingIn;
+  const publicPage = (path === "/" || path === "/about") && !signingIn;
+  const landing = <Landing onSignIn={() => setSigningIn("sign-in")} onGetAccess={() => { rememberWish(); setSigningIn("access"); }} />;
 
+  // Signed-in people can read the public page again at /about.
+  if (path === "/about" && publicPage) return landing;
   if (loading) {
     // A new visitor can start reading while the server wakes up.
-    if (publicPage && !known) return <Landing onSignIn={() => setSigningIn(true)} />;
+    if (publicPage && !known) return landing;
     return <Splash label="Loading Tacit…" />;
   }
 
   if (!demo && (!team || !member)) {
-    if (publicPage) return <Landing onSignIn={() => setSigningIn(true)} />;
+    if (publicPage) return landing;
+    const asking = signingIn === "access";
     return (
-      <AuthShell title="Sign in to Tacit" subtitle="Use your Google account to open your private workspace."
-        onBack={path === "/" ? () => setSigningIn(false) : undefined}>
+      <AuthShell title={asking ? "Get access to Tacit" : "Sign in to Tacit"} subtitle={asking
+        ? "Sign in with Google first. Then write a line about what you would use Tacit for."
+        : "Use your Google account to open your private workspace."}
+        onBack={signingIn ? () => setSigningIn("") : undefined}>
         <GoogleSignIn />
+        {!signingIn && <p className="mt-6 text-sm text-muted">New here? <Link className="underline" href="/about">See what Tacit does</Link></p>}
       </AuthShell>
     );
   }
@@ -109,6 +116,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
           <span className="basis-full truncate">{member.name}, {member.job} · {member.email}</span>
           {admin && <Link className="underline" href="/admin">Who can use Tacit{waiting > 0 && ` (${waiting} waiting)`}</Link>}
           <button className="underline" onClick={() => setEditing(true)}>Change name or role</button>
+          <Link className="underline" href="/about">About Tacit</Link>
           <SignOut className="underline" />
         </div>
       </AuthShell>

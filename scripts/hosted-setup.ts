@@ -9,7 +9,7 @@ const VECTOR=["vector","vector-sync"];
 const ADDITIONS=["access"];
 const EXPECTED=["projects","documents","agent_jobs","agent_retries","project_access","project_invites","document_vectors"];
 
-const ADDED=["access_people","ai_daily","shared_sample"];
+const ADDED=["access_people","ai_daily","shared_sample","site_questions"];
 
 /** Create Tacit's tables in an empty cloud database, or add new ones. Never changes existing ones. */
 export async function setupHosted(db:Client,{vector=true}={}){

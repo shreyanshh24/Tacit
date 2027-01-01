@@ -40,7 +40,7 @@ export default function TopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {waiting > 0 && <Link href="/admin" className="requests-badge" aria-label={`${waiting} asking to use Tacit`}>{waiting}<span className="hidden sm:inline">&nbsp;asking to use Tacit</span></Link>}
+        {waiting > 0 && <Link href="/admin" className="requests-badge" aria-label={`${waiting} waiting for your answer`}>{waiting}<span className="hidden sm:inline">&nbsp;waiting for you</span></Link>}
         {isOwner && !demo && <RequestsBadge />}
         <ThemePicker />
         <div className="relative">
@@ -85,6 +85,7 @@ export default function TopBar() {
                 >
                   Switch project
                 </button>
+                <Link href="/about" className="menu-item" onClick={() => setMenu(false)}>About Tacit</Link>
                 <SignOut className="menu-item text-danger" />
               </div>
             </>

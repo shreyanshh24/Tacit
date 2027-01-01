@@ -80,12 +80,19 @@ A GitHub App can have more than one callback address, so your PC keeps working.
 
 ## 7. Decide who gets in
 
-Visitors see the public page and ask for access there. Open `https://YOUR-LINK/admin`,
-or **Who can use Tacit** in your account menu, to accept or decline them. You accept
-a person once. They can then create projects and open the sample, and their
-teammates join with a project code without needing you.
+Visitors see the public page. **Get access** signs them in with Google, then asks what
+they would use Tacit for. Open `https://YOUR-LINK/admin`, or **Who can use Tacit** in
+your account menu, to accept or decline them. You accept a person once. They can then
+create projects and open the sample, and their teammates join with a project code
+without needing you. Questions from the contact form are on the same page.
 
-To get an email for each request:
+| Link | For |
+| --- | --- |
+| `/` | New visitors. People who are signed in go straight to their project. |
+| `/app` | People who already use Tacit. It never shows the public page. |
+| `/about` | The public page, for people who are signed in. |
+
+To get an email for each request and question:
 
 1. Sign up at <https://resend.com> with the same address as `TACIT_ADMIN_EMAILS`.
    Without your own domain, Resend delivers only to that address.
