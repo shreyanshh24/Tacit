@@ -8,10 +8,11 @@ import StoneSlot from "./StoneSlot";
 import TopBar from "./TopBar";
 import GoogleSignIn from "./GoogleSignIn";
 import Landing from "./Landing";
-import OpenProject, { rememberWish } from "./OpenProject";
+import OpenProject from "./OpenProject";
 import ProfileForm from "./ProfileForm";
 import SignOut from "./SignOut";
 import ThemePicker from "./ThemePicker";
+import { createsProjects } from "@/lib/projectAccess";
 import { RETURNING, useSession, Team, Member, Project } from "./SessionProvider";
 
 /** Pages where everything changes the project. */
@@ -28,7 +29,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const known = useSyncExternalStore(never, returning, () => true);
   const publicPage = (path === "/" || path === "/about") && !signingIn;
-  const landing = <Landing onSignIn={() => setSigningIn("sign-in")} onGetAccess={() => { rememberWish(); setSigningIn("access"); }} />;
+  const landing = <Landing onSignIn={() => setSigningIn("sign-in")} onGetAccess={() => setSigningIn("access")} />;
 
   // Signed-in people can read the public page again at /about.
   if (path === "/about" && publicPage) return landing;
@@ -101,7 +102,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
 
   if (!project && !demo && editing) {
     return (
-      <AuthShell title="Your name and role" subtitle="Your team sees these. Your role is a label and does not change what you can open.">
+      <AuthShell title="Your name and role" subtitle="Your team sees these.">
         <ProfileForm name={member.name} job={member.job} action="Save" onCancel={() => setEditing(false)}
           onSaved={async () => { await refresh(); setEditing(false); }} />
       </AuthShell>
@@ -110,7 +111,9 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
 
   if (!project && !demo) {
     return (
-      <AuthShell title="Open a project" subtitle="A project holds what one team has decided. Join your team's, or start one and invite them.">
+      <AuthShell title="Open a project" subtitle={createsProjects(member.job)
+        ? "A project holds what one team has decided. Join your team's, or start one and invite them."
+        : "A project holds what one team has decided. Ask your project manager for the code."}>
         <OpenProject key={member.id} />
         <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
           <span className="basis-full truncate">{member.name}, {member.job} · {member.email}</span>
@@ -145,7 +148,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
         {sample && (
           <div className="sample-note">
             <span>You are looking at a sample. NimbusPay is made up, and everyone sees the same project, so it cannot be changed.</span>
-            <button className="underline" onClick={async () => { await setSession({ projectId: null }); router.push("/"); }}>Create your own project</button>
+            <button className="underline" onClick={async () => { await setSession({ projectId: null }); router.push("/"); }}>{createsProjects(member.job) ? "Create your own project" : "Leave the sample"}</button>
           </div>
         )}
         <main className="flex-1 min-w-0">{sample && CLOSED.some(page => path.startsWith(page))

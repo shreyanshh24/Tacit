@@ -11,11 +11,13 @@ export const OPENS = `m.team_id=p.team_id AND (
 export const OWN_CHAT = `(c.member_id=m.id OR (c.member_id IS NULL
   AND NOT EXISTS(SELECT 1 FROM @.guest_members gm WHERE gm.member_id=m.id)))`;
 
-/** What member `m` does. It is a label and never grants anything. */
+/** What member `m` does. Apart from creating projects, it is only a label. */
 export const JOB = `(SELECT pr.job FROM @.profiles pr WHERE pr.member_id=
   coalesce((SELECT gm.account_id FROM @.guest_members gm WHERE gm.member_id=m.id),m.id))`;
 
 export const JOBS = ["Project Manager", "Engineer", "Designer", "QA", "Founder", "Other"] as const;
+/** Everyone else joins a project that a project manager made. */
+export const createsProjects = (job: string | null | undefined) => job === "Project Manager";
 
 // No characters that look alike.
 const LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";

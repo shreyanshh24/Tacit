@@ -74,6 +74,8 @@ Google can take a few minutes to apply this.
 A GitHub App can have more than one callback address, so your PC keeps working.
 
 1. In your GitHub App settings, add `https://YOUR-LINK/api/github/callback` as a callback URL.
+   To let other people connect their own repositories, also choose **Make public** under
+   **Advanced**. That lets them install the app. It does not share your code.
 2. In Vercel, add `TACIT_ORIGIN` (`https://YOUR-LINK`), then `GITHUB_CLIENT_ID`,
    `GITHUB_CLIENT_SECRET` and `GITHUB_APP_SLUG` from `.env.local`.
 3. Redeploy, then connect GitHub in Tacit's Settings.
@@ -83,7 +85,7 @@ A GitHub App can have more than one callback address, so your PC keeps working.
 Visitors see the public page. **Get access** signs them in with Google, then asks what
 they would use Tacit for. Open `https://YOUR-LINK/admin`, or **Who can use Tacit** in
 your account menu, to accept or decline them. You accept a person once. They can then
-create projects and open the sample, and their teammates join with a project code
+open the sample and, if their role is Project Manager, create projects, and their teammates join with a project code
 without needing you. Questions from the contact form are on the same page.
 
 | Link | For |

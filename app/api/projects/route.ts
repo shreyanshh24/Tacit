@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { accessDb, workspaceDb, databaseError, teamDb } from "@/lib/workspaceDb";
-import { getSession } from "@/lib/session";
+import { demoMode, getSession } from "@/lib/session";
 import { accepted, isAdmin } from "@/lib/access";
+import { createsProjects } from "@/lib/projectAccess";
 import { hosted } from "@/lib/hosted";
 
 export const runtime = "nodejs";
@@ -41,6 +42,9 @@ export async function POST(req: Request) {
     // have someone else's project open.
     const home = await teamDb().home(session.memberId);
     if (!home) throw new Error("Invalid membership");
+    // Demo members have no role to pick.
+    if (!createsProjects(home.job) && !await demoMode())
+      return NextResponse.json({ error: "Only project managers can create projects. Join one with its code instead." }, { status: 403 });
     if (hosted()) {
       const gate = await accessDb().gate(home.memberId, null);
       if (!gate || !accepted(gate.email, gate.status))
