@@ -67,14 +67,32 @@ export async function reviewDiff({diff,tests,local}: {diff:string; tests?:object
 export async function findConflicts({diff,saved,local}: {diff:string; saved:Decisions; local:boolean}) {
   if (!saved.length) return [];
   const {instructions:task,decisions} = decisionCheck(saved);
-  const value = (await (local ? askAntigravity : askGemini)(task,{diff,decisions}))?.conflicts;
-  if (!Array.isArray(value) || value.length > saved.length) throw new Error("Invalid decision check.");
+  return readConflicts(await (local ? askAntigravity : askGemini)(task,{diff,decisions}),saved);
+}
+
+/** Say what was wrong by shape and count only. Reply text can quote private rules. */
+function badCheck(reason: string): never {
+  throw new Error(`Invalid decision check: ${reason}.`);
+}
+
+function readConflicts(reply: unknown, saved: Decisions) {
+  // Gemini often returns the list itself instead of wrapping it in an object.
+  const value = Array.isArray(reply) ? reply : (reply as {conflicts?:unknown}|null)?.conflicts;
+  if (!Array.isArray(value)) badCheck("the reply had no list of conflicts");
+  if (value.length > saved.length)
+    badCheck(`the reply listed ${value.length} conflicts for ${saved.length} decision(s)`);
   const seen = new Set<number>();
-  return value.map(item => {
-    // Accept only decisions the model was actually given.
-    const entry = saved.find(d => d.entry.id === item?.decisionId)?.entry;
-    if (!entry || seen.has(entry.id)) throw new Error("Invalid decision check.");
+  return value.map((item,i) => {
+    const which = `conflict ${i+1} of ${value.length}`;
+    const raw = item?.decisionId;
+    if (raw == null) badCheck(`${which} had no decision ID`);
+    // Accept only decisions the model was actually given. "6" means the same as 6.
+    const entry = saved.find(d => d.entry.id === raw || String(d.entry.id) === raw)?.entry;
+    if (!entry) badCheck(`${which} named a decision that was not sent`);
+    if (seen.has(entry.id)) badCheck(`${which} repeated a decision`);
     seen.add(entry.id);
+    if (typeof item.explanation !== "string" || !item.explanation.trim() || item.explanation.length > 600)
+      badCheck(`${which} had a missing or overlong explanation`);
     // The short form is only for display, so an unusable one is dropped.
     const code = typeof item.code === "string" && item.code.trim() && item.code.length <= 160 ? {code:line(item.code)} : {};
     return {decisionId:entry.id,title:entry.title,explanation:line(item.explanation),...code};

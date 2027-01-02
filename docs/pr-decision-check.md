@@ -9,7 +9,9 @@ reports changes that go against one.
    scoring at least 0.25 are added. Replaced, flagged and foreign decisions are
    excluded.
 3. A separate model call decides which of those apply and returns `conflicts`.
-   Tacit rejects the result if a conflict names a decision it was not given.
+   Tacit also accepts the bare list, which Gemini often returns. It rejects the
+   result if a conflict names a decision it was not given, and the run log says
+   what was wrong without quoting the reply.
 
 The run in Tacit explains each conflict and links to the decision. If the local model cannot load, only
 decisions linked by ticket are checked and the run log says so.
